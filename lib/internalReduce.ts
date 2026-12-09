@@ -11,6 +11,14 @@ export function getAsyncIteratorNextTask<A>(
 }
 
 /**
+ * Up to this many pulls start at once. Above it, every pull that brings a
+ * value starts up to two more, so the pulls in flight double each round until
+ * they reach the limit, and a short source is not pulled `limit` times before
+ * its end shows (MM-1170).
+ */
+export const RAMP_START = 256;
+
+/**
  * Throws a `RangeError` unless `limit` is a positive integer.
  * `Infinity` is rejected too: the end of a pulled source is only known
  * once a pull returns, so an unbounded limit would keep starting pulls.
@@ -84,11 +92,13 @@ export function reduceUntilWithIndexLimitedLazy<A, B>(
 
         running--;
 
-        // Start the next pull in a later job, not inside this pull's
+        // Start the next pulls in a later job, not inside this pull's
         // settlement, so an iterator that answers immediately can't make the
         // pulls recurse. A promise job works in every runtime; this used to be
         // Node's process.nextTick (MM-1104).
         void Promise.resolve().then(() => {
+          // one to replace this pull, and one more while below the limit
+          run();
           run();
           if (running === 0) {
             resolve(out);
@@ -96,7 +106,8 @@ export function reduceUntilWithIndexLimitedLazy<A, B>(
         });
       }
 
-      while (running < limit) {
+      const start = Math.min(limit, RAMP_START);
+      while (running < start) {
         run();
       }
     });

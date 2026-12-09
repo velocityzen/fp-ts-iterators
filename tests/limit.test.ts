@@ -1,5 +1,6 @@
 import * as E from "fp-ts/Either";
 import * as N from "fp-ts/number";
+import * as O from "fp-ts/Option";
 import { pipe } from "fp-ts/function";
 import { describe, expect, test } from "vitest";
 import * as AI from "../lib/AsyncIterable";
@@ -66,5 +67,73 @@ describe("valid limits still work", () => {
     )();
 
     expect(values).toStrictEqual(E.right([1, 2, 3]));
+  });
+});
+
+// MM-1170: folds used to start `limit` pulls at once, so a huge limit hung
+// even on a tiny source.
+describe("large limits", () => {
+  // a source whose pulls never answer, counting the pulls started
+  function stalled() {
+    const stats = { pulls: 0 };
+    const source = AI.makeByTask<number>(() => () => {
+      stats.pulls++;
+      return new Promise<never>(() => undefined);
+    });
+    return { source, stats };
+  }
+
+  test.each([1, 64, 256])(
+    "a limit up to 256 starts every pull at once (%s)",
+    async (limit) => {
+      const { source, stats } = stalled();
+      void AI.toArrayPar(limit)(source)();
+      // the fold starts on a later job; no pull ever answers, so no more start
+      await new Promise((resolve) => setImmediate(resolve));
+
+      expect(stats.pulls).toBe(limit);
+    },
+  );
+
+  test.each([257, 10_000, Number.MAX_SAFE_INTEGER])(
+    "a larger limit starts 256 pulls, then ramps up (%s)",
+    async (limit) => {
+      const { source, stats } = stalled();
+      void AI.toArrayPar(limit)(source)();
+      // the fold starts on a later job; no pull ever answers, so no more start
+      await new Promise((resolve) => setImmediate(resolve));
+
+      expect(stats.pulls).toBe(256);
+    },
+  );
+
+  test("Number.MAX_SAFE_INTEGER over a short source returns at once", async () => {
+    let pulls = 0;
+    const source = AI.makeByWithIndex((i) => {
+      pulls++;
+      return i < 3 ? O.some(i) : O.none;
+    });
+
+    expect(
+      await AI.toArrayPar<number>(Number.MAX_SAFE_INTEGER)(source)(),
+    ).toStrictEqual([0, 1, 2]);
+    expect(pulls).toBeLessThanOrEqual(256 + 2 * 3);
+  });
+
+  test("a slow source still reaches the limit", async () => {
+    let inFlight = 0;
+    let peak = 0;
+    const source = AI.makeByTaskWithIndex((i) => async () => {
+      inFlight++;
+      peak = Math.max(peak, inFlight);
+      await new Promise((resolve) => setTimeout(resolve, 5));
+      inFlight--;
+      return i < 3000 ? O.some(i) : O.none;
+    });
+
+    const values = await AI.toArrayPar<number>(1000)(source)();
+
+    expect(values).toHaveLength(3000);
+    expect(peak).toBe(1000);
   });
 });

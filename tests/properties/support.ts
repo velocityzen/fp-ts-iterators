@@ -47,25 +47,34 @@ export const values = gs.oneOf(
 );
 
 /**
- * Parallel limits: small ones, where pulls queue; and large ones, where every
- * element and the end are pulled at once. Folds start `limit` pulls whatever
- * the source's length, so the menu stops at 10,000 (MM-1170).
+ * Parallel limits: small ones, where pulls queue; large ones, where every
+ * element and the end are pulled at once; and the ramp folds use above 256
+ * pulls (MM-1170), up to the largest limit there is.
  */
+const largeLimits = [
+  256,
+  257,
+  1000,
+  10_000,
+  1_000_000,
+  Number.MAX_SAFE_INTEGER,
+];
+
 export const limits = gs.oneOf(
   gs.integers({ minValue: 1, maxValue: 6 }),
   gs.integers({ minValue: 7, maxValue: 100 }),
-  gs.sampledFrom([256, 1000, 10_000]),
+  gs.sampledFrom(largeLimits),
 );
 
 /**
  * Limits around a source's length, where pulls first outnumber elements, and
  * the menu above, up to `max`.
  */
-export function limitsFor(length: number, max = 10_000) {
+export function limitsFor(length: number, max = Number.MAX_SAFE_INTEGER) {
   return gs.oneOf(
     gs.integers({ minValue: 1, maxValue: 6 }),
     gs.integers({ minValue: 7, maxValue: Math.min(100, max) }),
-    gs.sampledFrom([256, 1000, 10_000].filter((limit) => limit <= max)),
+    gs.sampledFrom(largeLimits.filter((limit) => limit <= max)),
     gs.sampledFrom([
       Math.max(1, length - 1),
       Math.max(1, length),
