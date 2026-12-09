@@ -100,19 +100,17 @@ export const makeBy = <A>(f: () => Option<A>): Iterable<A> =>
 export const unfold = <A, B>(
   b: B,
   f: (b: B) => Option<readonly [A, B]>
-): Iterable<A> => {
-  let bb: B = b;
+): Iterable<A> => ({
+  *[Symbol.iterator]() {
+    let bb: B = b;
 
-  return {
-    *[Symbol.iterator]() {
-      for (let mt = f(bb); O.isSome(mt); mt = f(bb)) {
-        const [a, b] = mt.value;
-        bb = b;
-        yield a;
-      }
-    },
-  };
-};
+    for (let mt = f(bb); O.isSome(mt); mt = f(bb)) {
+      const [a, b] = mt.value;
+      bb = b;
+      yield a;
+    }
+  },
+});
 
 /**
  * @category conversions
@@ -161,16 +159,15 @@ export const Pointed: Pointed1<URI> = { URI, of };
  */
 export const mapWithIndex =
   <A, B>(f: (index: number, a: A) => B) =>
-  (fa: Iterable<A>): Iterable<B> => {
-    let i = 0;
-    return {
-      *[Symbol.iterator]() {
-        for (const a of fa) {
-          yield f(i++, a);
-        }
-      },
-    };
-  };
+  (fa: Iterable<A>): Iterable<B> => ({
+    *[Symbol.iterator]() {
+      let i = 0;
+
+      for (const a of fa) {
+        yield f(i++, a);
+      }
+    },
+  });
 
 /**
  * @category mapping
@@ -354,19 +351,17 @@ export const filterWithIndex: {
   ) => Iterable<A>;
 } =
   <A>(predicateWithIndex: PredicateWithIndex<number, A>) =>
-  (fa: Iterable<A>): Iterable<A> => {
-    let i = 0;
+  (fa: Iterable<A>): Iterable<A> => ({
+    *[Symbol.iterator]() {
+      let i = 0;
 
-    return {
-      *[Symbol.iterator]() {
-        for (const a of fa) {
-          if (predicateWithIndex(i++, a)) {
-            yield a;
-          }
+      for (const a of fa) {
+        if (predicateWithIndex(i++, a)) {
+          yield a;
         }
-      },
-    };
-  };
+      }
+    },
+  });
 
 /**
  * @category filtering
@@ -396,20 +391,18 @@ export const filter: {
  */
 export const filterMapWithIndex =
   <A, B>(f: (i: number, a: A) => Option<B>) =>
-  (fa: Iterable<A>): Iterable<B> => {
-    let i = 0;
+  (fa: Iterable<A>): Iterable<B> => ({
+    *[Symbol.iterator]() {
+      let i = 0;
 
-    return {
-      *[Symbol.iterator]() {
-        for (const a of fa) {
-          const optionB = f(i++, a);
-          if (O.isSome(optionB)) {
-            yield optionB.value;
-          }
+      for (const a of fa) {
+        const optionB = f(i++, a);
+        if (O.isSome(optionB)) {
+          yield optionB.value;
         }
-      },
-    };
-  };
+      }
+    },
+  });
 
 /**
  * @category filtering
@@ -464,20 +457,18 @@ export const lefts = <E, A>(ai: Iterable<Either<E, A>>): Iterable<E> => ({
  */
 export const uniq =
   <A>(E: Eq<A>) =>
-  (fa: Iterable<A>): Iterable<A> => {
-    const uniques: Array<A> = [];
+  (fa: Iterable<A>): Iterable<A> => ({
+    *[Symbol.iterator]() {
+      const uniques: Array<A> = [];
 
-    return {
-      *[Symbol.iterator]() {
-        for (const a of fa) {
-          if (uniques.every((o) => !E.equals(o, a))) {
-            uniques.push(a);
-            yield a;
-          }
+      for (const a of fa) {
+        if (uniques.every((o) => !E.equals(o, a))) {
+          uniques.push(a);
+          yield a;
         }
-      },
-    };
-  };
+      }
+    },
+  });
 
 /**
  * @category mapping
