@@ -554,7 +554,7 @@ export const flatMapTask =
     return {
       async *[Symbol.asyncIterator]() {
         for await (const a of source) {
-          yield await pipe(a, TE.fromEither, TE.flatMapTask(f))();
+          yield E.isLeft(a) ? a : E.right(await f(a.right)());
         }
       },
     };
@@ -571,7 +571,7 @@ export const flatMapTaskEither =
     return {
       async *[Symbol.asyncIterator]() {
         for await (const a of source) {
-          yield await pipe(a, TE.fromEither, TE.flatMap(f))();
+          yield E.isLeft(a) ? a : await f(a.right)();
         }
       },
     };
@@ -588,11 +588,9 @@ export const flatMapTaskOption =
     return {
       async *[Symbol.asyncIterator]() {
         for await (const a of source) {
-          yield await pipe(
-            a,
-            TE.fromEither,
-            TE.flatMap(flow(f, TE.fromTaskOption(onNone))),
-          )();
+          yield E.isLeft(a)
+            ? a
+            : pipe(await f(a.right)(), E.fromOption(onNone));
         }
       },
     };
@@ -1066,7 +1064,7 @@ export const tapTask: {
   ): AsyncIterableEither<E, A> =>
     pipe(
       self,
-      flatMapTask((a: A) => pipe(f(a), T.as(a))),
+      flatMapTask((a: A) => () => f(a)().then(() => a)),
     ),
 );
 
@@ -1090,7 +1088,7 @@ export const tapTaskEither: {
   ): AsyncIterableEither<E1 | E2, A> =>
     pipe(
       self,
-      flatMapTaskEither((a: A) => pipe(f(a), TE.as(a))),
+      flatMapTaskEither((a: A) => () => f(a)().then(E.as(a))),
     ),
 );
 
@@ -1188,7 +1186,7 @@ export const tapErrorTask: <E, B>(
     pipe(
       ma,
       AI.flatMapTask((ea): T.Task<Either<E, A>> =>
-        E.isLeft(ea) ? pipe(onLeft(ea.left), T.as(ea)) : T.of(ea),
+        E.isLeft(ea) ? () => onLeft(ea.left)().then(() => ea) : T.of(ea),
       ),
     );
 
@@ -1205,15 +1203,10 @@ export const tapErrorTaskEither: <E1, E2, B>(
       ma,
       AI.flatMapTask((ea): T.Task<Either<E1 | E2, A>> =>
         E.isLeft(ea)
-          ? pipe(
-              onLeft(ea.left),
-              T.map(
-                E.match(
-                  (e2): Either<E1 | E2, A> => E.left(e2),
-                  () => ea,
-                ),
-              ),
-            )
+          ? () =>
+              onLeft(ea.left)().then((result): Either<E1 | E2, A> =>
+                E.isLeft(result) ? result : ea,
+              )
           : T.of(ea),
       ),
     );

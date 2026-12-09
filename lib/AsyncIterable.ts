@@ -38,7 +38,6 @@ import { Pointed1 } from "fp-ts/lib/Pointed.js";
 import { Predicate } from "fp-ts/lib/Predicate.js";
 import { Refinement } from "fp-ts/lib/Refinement.js";
 import * as T from "fp-ts/lib/Task.js";
-import * as TO from "fp-ts/lib/TaskOption.js";
 import { Unfoldable1 } from "fp-ts/lib/Unfoldable.js";
 import {
   LazyArg,
@@ -465,7 +464,9 @@ export const Applicative: Applicative1<URI> = {
 export const flatMap =
   <A, B>(f: (a: A) => AsyncIterable<B>) =>
   (fa: AsyncIterable<A>): AsyncIterable<B> => {
-    const nextInner = pipe(fa, getAsyncIteratorNextTask, TO.map(f));
+    const nextOuter = getAsyncIteratorNextTask(fa);
+    const nextInner = (): Promise<O.Option<AsyncIterable<B>>> =>
+      nextOuter().then(O.map(f));
     // inner iterables still being read, oldest first
     const inners: T.Task<O.Option<B>>[] = [];
     // values read before any pull asked for them
@@ -1065,7 +1066,7 @@ export const tapTask: {
   <A, _>(self: AsyncIterable<A>, f: (a: A) => T.Task<_>): AsyncIterable<A> =>
     pipe(
       self,
-      flatMapTask((a: A) => pipe(f(a), T.as(a))),
+      flatMapTask((a: A) => () => f(a)().then(() => a)),
     ),
 );
 

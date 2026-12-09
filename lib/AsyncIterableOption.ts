@@ -17,7 +17,7 @@ import {
 } from "fp-ts/lib/Apply.js";
 import * as chainable from "fp-ts/lib/Chain.js";
 import { Compactable1, compact as compact_ } from "fp-ts/lib/Compactable.js";
-import { Either, isLeft } from "fp-ts/lib/Either.js";
+import { Either, isLeft, right } from "fp-ts/lib/Either.js";
 import {
   filterMap as filterMap_,
   filter as filter_,
@@ -467,7 +467,7 @@ export const flatMapTask =
     return {
       async *[Symbol.asyncIterator]() {
         for await (const a of source) {
-          yield await pipe(a, TO.fromOption, TO.flatMapTask(f))();
+          yield O.isNone(a) ? a : O.some(await f(a.value)());
         }
       },
     };
@@ -484,11 +484,7 @@ export const flatMapTaskEither =
     return {
       async *[Symbol.asyncIterator]() {
         for await (const a of source) {
-          yield await pipe(
-            a,
-            TO.fromOption,
-            TO.flatMap(flow(f, T.map(O.fromEither))),
-          )();
+          yield O.isNone(a) ? a : O.fromEither(await f(a.value)());
         }
       },
     };
@@ -505,7 +501,7 @@ export const flatMapTaskOption =
     return {
       async *[Symbol.asyncIterator]() {
         for await (const a of source) {
-          yield await pipe(a, TO.fromOption, TO.flatMap(f))();
+          yield O.isNone(a) ? a : await f(a.value)();
         }
       },
     };
@@ -801,7 +797,7 @@ export const tapTask: {
   ): AsyncIterableOption<A> =>
     pipe(
       self,
-      flatMapTask((a: A) => pipe(f(a), T.as(a))),
+      flatMapTask((a: A) => () => f(a)().then(() => a)),
     ),
 );
 
@@ -825,7 +821,12 @@ export const tapTaskEither: {
   ): AsyncIterableOption<A> =>
     pipe(
       self,
-      flatMapTaskEither((a: A) => pipe(f(a), TE.as(a))),
+      flatMapTaskEither(
+        (a: A) => () =>
+          f(a)().then((result): Either<_E, A> =>
+            isLeft(result) ? result : right(a),
+          ),
+      ),
     ),
 );
 
@@ -849,7 +850,7 @@ export const tapTaskOption: {
   ): AsyncIterableOption<A> =>
     pipe(
       self,
-      flatMapTaskOption((a: A) => pipe(f(a), TO.as(a))),
+      flatMapTaskOption((a: A) => () => f(a)().then(O.as(a))),
     ),
 );
 
