@@ -653,18 +653,25 @@ Added in v0.7.0
 
 ## foldMapPar
 
-Pulls up to `limit` elements at a time and combines them as their pulls
-finish, which with a limit above 1 need not be source order. The result is
-[`foldMapSeq`](#foldmapseq)'s only when `M.concat` is commutative. Number
-addition is not quite: past `Number.MAX_SAFE_INTEGER` it rounds, and the
-order can show in the sum.
+Pulls up to `limit` elements at a time and combines them.
+
+By default they combine as their pulls finish, which with a limit above 1
+need not be source order, so the result is [`foldMapSeq`](#foldmapseq)'s
+only when `M.concat` is commutative. Number addition is not quite: past
+`Number.MAX_SAFE_INTEGER` it rounds, and the order can show in the sum.
+
+With `{ keepOrder: true }` they combine in the order their pulls started,
+which is the source order for a source read directly or through one-to-one
+combinators, so the result is `foldMapSeq`'s for any monoid. A value that
+finishes ahead of an earlier one waits for it.
 
 **Signature**
 
 ```ts
 export declare const foldMapPar: <M>(
   M: Monoid<M>,
-  limit: number
+  limit: number,
+  options?: OrderOptions | undefined
 ) => <A>(f: (a: A) => M) => (fa: AsyncIterable<A>) => T.Task<M>
 ```
 
@@ -682,17 +689,18 @@ Added in v1.0.0
 
 ## foldMapWithIndexPar
 
-Pulls up to `limit` elements at a time and combines them as their pulls
-finish, as [`foldMapPar`](#foldmappar) does: the result is the sequential
-fold's only when `M.concat` is commutative. The index is the element's
-position in the source.
+Pulls up to `limit` elements at a time and combines them, as
+[`foldMapPar`](#foldmappar) does, in the order their pulls finish unless
+`{ keepOrder: true }` is given. The index is the order the element's pull
+started in, its position in the source for a source read directly.
 
 **Signature**
 
 ```ts
 export declare const foldMapWithIndexPar: <M>(
   M: Monoid<M>,
-  limit: number
+  limit: number,
+  options?: OrderOptions | undefined
 ) => <A>(f: (i: number, a: A) => M) => (fa: AsyncIterable<A>) => T.Task<M>
 ```
 
@@ -702,17 +710,19 @@ Added in v1.0.0
 
 Collects the values into an Array, pulling up to `limit` at a time.
 
-The values come in the order their pulls started, whatever order the pulls
-finish in. For a source read directly, or through one-to-one combinators
-such as `map` and `flatMapTask`, or through `flatMap`, that is the source
-order, the same as `toArraySeq`. Combinators that skip or expand elements
-as their reads finish (`filter`, `flatMapIterable`) can hand out elements in
-a different order under parallel pulls.
+By default the values come as their pulls finish. With
+`{ keepOrder: true }` they come in the order their pulls started, whatever
+order the pulls finish in, which costs a little. For a source read
+directly, through one-to-one combinators such as `map` and `flatMapTask`,
+or through `flatMap` with `keepOrder`, that is the source order, the same
+as `toArraySeq`. Combinators that skip or expand elements as their reads
+finish (`filter`, `flatMapIterable`, `flatMap` without `keepOrder`) can
+hand out elements in a different order under parallel pulls.
 
 **Signature**
 
 ```ts
-export declare function toArrayPar<A>(limit: number)
+export declare function toArrayPar<A>(limit: number, options?: OrderOptions)
 ```
 
 Added in v1.0.0
@@ -729,12 +739,13 @@ Added in v1.0.0
 
 ## toIterablePar
 
-the order of results does not corresponds to order of async iterator elements
+Collects the values into an Iterable, pulling up to `limit` at a time. See
+[`toArrayPar`](#toarraypar) for the order, and `keepOrder`.
 
 **Signature**
 
 ```ts
-export declare function toIterablePar<A>(limit: number)
+export declare function toIterablePar<A>(limit: number, options?: OrderOptions)
 ```
 
 Added in v1.0.0
@@ -756,7 +767,7 @@ Same as [`toArrayPar`](#toarraypar).
 **Signature**
 
 ```ts
-export declare function toArrayLimited<A>(limit: number)
+export declare function toArrayLimited<A>(limit: number, options?: OrderOptions)
 ```
 
 Added in v1.0.0
@@ -768,7 +779,7 @@ Same as [`toIterablePar`](#toiterablepar).
 **Signature**
 
 ```ts
-export declare function toIterableLimited<A>(limit: number)
+export declare function toIterableLimited<A>(limit: number, options?: OrderOptions)
 ```
 
 Added in v1.0.0

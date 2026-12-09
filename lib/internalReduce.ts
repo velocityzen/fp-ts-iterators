@@ -173,3 +173,97 @@ export function collectLimited<A>(
     };
   };
 }
+
+/**
+ * Collects values as their pulls finish, and stops at the first value to
+ * arrive that fails `until`; values from pulls still in flight then are
+ * dropped. The cheap counterpart of `collectLimited`.
+ *
+ * @internal
+ */
+export function collectAsRead<A>(
+  limit: number,
+  until: (a: A) => boolean,
+): (iterable: AsyncIterable<A>) => T.Task<Collected<A>> {
+  return reduceUntilWithIndexLimitedLazy<A, Collected<A>>(
+    limit,
+    until,
+    () => ({ values: [], stop: O.none }),
+    (_, collected, a) => {
+      if (O.isNone(collected.stop)) {
+        if (until(a)) {
+          collected.values.push(a);
+        } else {
+          collected.stop = O.some(a);
+        }
+      }
+      return collected;
+    },
+  );
+}
+
+/**
+ * `collectLimited` when `keepOrder`, otherwise `collectAsRead`. At a limit of
+ * 1 both give the same result, so callers pass `keepOrder` only for parallel
+ * folds.
+ *
+ * @internal
+ */
+export function collect<A>(
+  limit: number,
+  until: (a: A) => boolean,
+  keepOrder = false,
+): (iterable: AsyncIterable<A>) => T.Task<Collected<A>> {
+  return keepOrder ? collectLimited(limit, until) : collectAsRead(limit, until);
+}
+
+/**
+ * Reduces every value, pulling up to `limit` at a time, with `f` seeing them
+ * in the order their pulls started: a value that finishes ahead of an earlier
+ * one waits for it.
+ *
+ * @internal
+ */
+export function reduceInOrderLimited<A, B>(
+  limit: number,
+  b: LazyArg<B>,
+  f: (i: number, b: B, a: A) => B,
+): (iterable: AsyncIterable<A>) => T.Task<B> {
+  interface InOrder {
+    b: B;
+    // the next pull's index to reduce, and values that finished ahead of it
+    next: number;
+    ahead: Map<number, A>;
+  }
+
+  const reduce = reduceUntilWithIndexLimitedLazy<A, InOrder>(
+    limit,
+    () => true,
+    () => ({ b: b(), next: 0, ahead: new Map() }),
+    (i, state, a) => {
+      state.ahead.set(i, a);
+      while (state.ahead.has(state.next)) {
+        const due = state.ahead.get(state.next) as A;
+        state.ahead.delete(state.next);
+        state.b = f(state.next, state.b, due);
+        state.next++;
+      }
+      return state;
+    },
+  );
+
+  return (iterable) => {
+    const run = reduce(iterable);
+
+    return async () => {
+      const state = await run();
+      // a pull that found the end can leave a gap; what came after it is due
+      [...state.ahead.entries()]
+        .sort(([i], [j]) => i - j)
+        .forEach(([i, a]) => {
+          state.b = f(i, state.b, a);
+        });
+      return state.b;
+    };
+  };
+}

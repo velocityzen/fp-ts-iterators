@@ -12,7 +12,6 @@ import {
   apS as apS_,
   apSecond as apSecond_,
 } from "fp-ts/lib/Apply.js";
-import * as A from "fp-ts/lib/Array.js";
 import * as chainable from "fp-ts/lib/Chain.js";
 import { Either } from "fp-ts/lib/Either.js";
 import { Eq } from "fp-ts/lib/Eq.js";
@@ -50,7 +49,8 @@ import {
 import * as G from "./Generator.js";
 import {
   getAsyncIteratorNextTask,
-  collectLimited,
+  collect,
+  reduceInOrderLimited,
   reduceUntilWithIndexLimitedLazy,
 } from "./internalReduce.js";
 import * as I from "./Iterable.js";
@@ -1387,23 +1387,14 @@ export {
 export const apS = /*#__PURE__*/ apS_(Apply);
 
 /**
- * the order of results does not corresponds to order of async iterator elements
+ * Collects the values into an Iterable, pulling up to `limit` at a time. See
+ * [`toArrayPar`](#toarraypar) for the order, and `keepOrder`.
+ *
  * @category folding
  * @since 1.0.0
  */
-export function toIterablePar<A>(limit: number) {
-  return flow(
-    reduceUntilWithIndexLimitedLazy<A, Array<A>>(
-      limit,
-      constTrue,
-      () => A.zero<A>(),
-      (_, b, a) => {
-        b.push(a);
-        return b;
-      },
-    ),
-    T.map(I.fromReadonlyArray),
-  );
+export function toIterablePar<A>(limit: number, options?: OrderOptions) {
+  return flow(toArrayPar<A>(limit, options), T.map(I.fromReadonlyArray));
 }
 
 /**
@@ -1413,8 +1404,8 @@ export function toIterablePar<A>(limit: number) {
  * @category folding
  * @since 1.0.0
  */
-export function toIterableLimited<A>(limit: number) {
-  return toIterablePar<A>(limit);
+export function toIterableLimited<A>(limit: number, options?: OrderOptions) {
+  return toIterablePar<A>(limit, options);
 }
 
 /**
@@ -1428,19 +1419,21 @@ export function toIterableSeq<A>() {
 /**
  * Collects the values into an Array, pulling up to `limit` at a time.
  *
- * The values come in the order their pulls started, whatever order the pulls
- * finish in. For a source read directly, or through one-to-one combinators
- * such as `map` and `flatMapTask`, or through `flatMap`, that is the source
- * order, the same as `toArraySeq`. Combinators that skip or expand elements
- * as their reads finish (`filter`, `flatMapIterable`) can hand out elements in
- * a different order under parallel pulls.
+ * By default the values come as their pulls finish. With
+ * `{ keepOrder: true }` they come in the order their pulls started, whatever
+ * order the pulls finish in, which costs a little. For a source read
+ * directly, through one-to-one combinators such as `map` and `flatMapTask`,
+ * or through `flatMap` with `keepOrder`, that is the source order, the same
+ * as `toArraySeq`. Combinators that skip or expand elements as their reads
+ * finish (`filter`, `flatMapIterable`, `flatMap` without `keepOrder`) can
+ * hand out elements in a different order under parallel pulls.
  *
  * @category folding
  * @since 1.0.0
  */
-export function toArrayPar<A>(limit: number) {
+export function toArrayPar<A>(limit: number, options?: OrderOptions) {
   return flow(
-    collectLimited<A>(limit, constTrue),
+    collect<A>(limit, constTrue, options?.keepOrder),
     T.map(({ values }) => values),
   );
 }
@@ -1452,8 +1445,8 @@ export function toArrayPar<A>(limit: number) {
  * @category folding
  * @since 1.0.0
  */
-export function toArrayLimited<A>(limit: number) {
-  return toArrayPar<A>(limit);
+export function toArrayLimited<A>(limit: number, options?: OrderOptions) {
+  return toArrayPar<A>(limit, options);
 }
 
 /**
@@ -1465,34 +1458,42 @@ export function toArraySeq<A>() {
 }
 
 /**
- * Pulls up to `limit` elements at a time and combines them as their pulls
- * finish, as [`foldMapPar`](#foldmappar) does: the result is the sequential
- * fold's only when `M.concat` is commutative. The index is the element's
- * position in the source.
+ * Pulls up to `limit` elements at a time and combines them, as
+ * [`foldMapPar`](#foldmappar) does, in the order their pulls finish unless
+ * `{ keepOrder: true }` is given. The index is the order the element's pull
+ * started in, its position in the source for a source read directly.
  *
  * @category folding
  * @since 1.0.0
  */
 export const foldMapWithIndexPar =
-  <M>(M: Monoid<M>, limit: number) =>
+  <M>(M: Monoid<M>, limit: number, options?: OrderOptions) =>
   <A>(f: (i: number, a: A) => M) =>
-  (fa: AsyncIterable<A>): T.Task<M> =>
-    pipe(
-      fa,
-      reduceUntilWithIndexLimitedLazy(
-        limit,
-        constTrue,
-        () => M.empty,
-        (i, b, a) => M.concat(b, f(i, a)),
-      ),
-    );
+  (fa: AsyncIterable<A>): T.Task<M> => {
+    const concat = (i: number, b: M, a: A) => M.concat(b, f(i, a));
+
+    return options?.keepOrder === true
+      ? reduceInOrderLimited(limit, () => M.empty, concat)(fa)
+      : reduceUntilWithIndexLimitedLazy(
+          limit,
+          constTrue,
+          () => M.empty,
+          concat,
+        )(fa);
+  };
 
 /**
- * Pulls up to `limit` elements at a time and combines them as their pulls
- * finish, which with a limit above 1 need not be source order. The result is
- * [`foldMapSeq`](#foldmapseq)'s only when `M.concat` is commutative. Number
- * addition is not quite: past `Number.MAX_SAFE_INTEGER` it rounds, and the
- * order can show in the sum.
+ * Pulls up to `limit` elements at a time and combines them.
+ *
+ * By default they combine as their pulls finish, which with a limit above 1
+ * need not be source order, so the result is [`foldMapSeq`](#foldmapseq)'s
+ * only when `M.concat` is commutative. Number addition is not quite: past
+ * `Number.MAX_SAFE_INTEGER` it rounds, and the order can show in the sum.
+ *
+ * With `{ keepOrder: true }` they combine in the order their pulls started,
+ * which is the source order for a source read directly or through one-to-one
+ * combinators, so the result is `foldMapSeq`'s for any monoid. A value that
+ * finishes ahead of an earlier one waits for it.
  *
  * @category folding
  * @since 1.0.0
@@ -1500,11 +1501,13 @@ export const foldMapWithIndexPar =
 export const foldMapPar: <M>(
   M: Monoid<M>,
   limit: number,
+  options?: OrderOptions,
 ) => <A>(f: (a: A) => M) => (fa: AsyncIterable<A>) => T.Task<M> = (
   M,
   limit,
+  options,
 ) => {
-  const foldMapWithIndexM = foldMapWithIndexPar(M, limit);
+  const foldMapWithIndexM = foldMapWithIndexPar(M, limit, options);
   return (f) => foldMapWithIndexM((_, a) => f(a));
 };
 

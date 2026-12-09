@@ -314,6 +314,69 @@ export const InOrder: Monoid<Array<number>> = {
   concat: (a, b) => [...a, ...b],
 };
 
+// A key that tells apart every value the properties fold: -0, NaN,
+// undefined and null included, which JSON.stringify would merge.
+function keyOf(x: unknown): string {
+  if (typeof x === "number") {
+    return Object.is(x, -0) ? "-0" : String(x);
+  }
+  if (x === undefined) {
+    return "undefined";
+  }
+  if (Array.isArray(x)) {
+    return `[${x.map(keyOf).join(",")}]`;
+  }
+  if (x !== null && typeof x === "object") {
+    return `{${Object.entries(x)
+      .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
+      .map(([k, v]) => `${k}:${keyOf(v)}`)
+      .join(",")}}`;
+  }
+  return JSON.stringify(x);
+}
+
+/** The items in one order, whatever order they came in. */
+export function bagOf<A>(items: ReadonlyArray<A>): Array<A> {
+  return items
+    .map((item) => [keyOf(item), item] as const)
+    .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
+    .map(([, item]) => item);
+}
+
+/** Whether every item of `part` is in `whole`, as many times. */
+export function isSubBag<A>(
+  part: ReadonlyArray<A>,
+  whole: ReadonlyArray<A>,
+): boolean {
+  const counts = new Map<string, number>();
+  whole.forEach((item) => {
+    const key = keyOf(item);
+    counts.set(key, (counts.get(key) ?? 0) + 1);
+  });
+  return part.every((item) => {
+    const key = keyOf(item);
+    const left = counts.get(key) ?? 0;
+    counts.set(key, left - 1);
+    return left > 0;
+  });
+}
+
+/**
+ * Draws whether a parallel fold keeps source order (MM-1177), and the view
+ * its results are compared in: as they come when it does, as a bag when it
+ * doesn't.
+ */
+export function drawOrder(tc: TestCase): {
+  keepOrder: boolean;
+  view: <A>(items: ReadonlyArray<A>) => ReadonlyArray<A>;
+} {
+  const keepOrder = tc.draw(gs.booleans(), "keepOrder");
+  return {
+    keepOrder,
+    view: (items) => (keepOrder ? items : bagOf(items)),
+  };
+}
+
 /** Equality as a `Set` compares its elements: like ===, but NaN equals NaN. */
 export function sameValueZero(a: unknown, b: unknown): boolean {
   return a === b || (Number.isNaN(a) && Number.isNaN(b));

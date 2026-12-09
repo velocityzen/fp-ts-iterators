@@ -6,6 +6,7 @@ import * as AI from "../../lib/AsyncIterable";
 import * as O from "fp-ts/Option";
 import {
   delaysFor,
+  drawOrder,
   drawSource,
   hops,
   limitsFor,
@@ -47,6 +48,7 @@ test("a parallel fold's pulls are bounded by the source, not the limit", () =>
   hegel.testAsync(async (tc) => {
     const xs = tc.draw(values, "xs");
     const limit = tc.draw(limitsFor(xs.length), "limit");
+    const { keepOrder, view } = drawOrder(tc);
     const delays = delaysFor(tc, xs.length + 1);
     let pulls = 0;
     // the pulls started when the first answer comes: the fold starts more
@@ -61,9 +63,11 @@ test("a parallel fold's pulls are bounded by the source, not the limit", () =>
       };
     });
 
-    const out = await withDeadline(pipe(source, AI.toArrayPar(limit))());
+    const out = await withDeadline(
+      pipe(source, AI.toArrayPar(limit, { keepOrder }))(),
+    );
 
-    expect(out).toStrictEqual(xs);
+    expect(view(out)).toStrictEqual(view(xs));
     expect(startedAtOnce).toBe(Math.min(limit, 256));
     expect(pulls).toBeLessThanOrEqual(Math.min(limit, 256) + 2 * xs.length);
     expect(pulls).toBeGreaterThanOrEqual(xs.length + 1);

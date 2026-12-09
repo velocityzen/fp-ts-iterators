@@ -1097,7 +1097,7 @@ describe("tap variants (MM-1126)", () => {
       AIE.tapTaskEither((n: number) =>
         n === 1 ? TE.left("one") : TE.right(n),
       ),
-      AI.toArrayPar(3),
+      AI.toArrayPar(3, { keepOrder: true }),
     )();
 
     expect(values).toStrictEqual([E.right(0), E.left("one"), E.right(2)]);

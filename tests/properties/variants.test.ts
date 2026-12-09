@@ -11,6 +11,7 @@ import * as AIO from "../../lib/AsyncIterableOption";
 import {
   delaysFor,
   drawFunction,
+  drawOrder,
   drawPredicate,
   drawSource,
   drawSourceKind,
@@ -144,13 +145,14 @@ describe("AsyncIterable variants agree with Array", () => {
         drawPredicate(tc),
       )[name];
       const limit = tc.draw(limitsFor(xs.length), "limit");
+      const { keepOrder } = drawOrder(tc);
       const source = drawSource(tc, xs);
 
       const out = await withDeadline(
-        pipe(source, apply, AI.toArrayPar(limit))(),
+        pipe(source, apply, AI.toArrayPar(limit, { keepOrder }))(),
       );
 
-      if (oneToOne) {
+      if (oneToOne && keepOrder) {
         expect(out).toStrictEqual(model(xs));
       } else {
         // a stable sort keeps -0 and +0 in input order, so compare without the sign
@@ -191,16 +193,22 @@ describe("constructors from tasks agree with Array", () => {
         const n = tc.draw(counts, "n");
         const f = drawFunction(tc);
         const limit = tc.draw(limitsFor(n), "limit");
+        const { keepOrder, view } = drawOrder(tc);
         const expected = Array.from({ length: n }, (_, i) => f(i));
 
         expect(
           await withDeadline(pipe(constructors[name](n, f), AI.toArraySeq())()),
         ).toStrictEqual(expected);
         expect(
-          await withDeadline(
-            pipe(constructors[name](n, f), AI.toArrayPar(limit))(),
+          view(
+            await withDeadline(
+              pipe(
+                constructors[name](n, f),
+                AI.toArrayPar(limit, { keepOrder }),
+              )(),
+            ),
           ),
-        ).toStrictEqual(expected);
+        ).toStrictEqual(view(expected));
       }),
   );
 });
@@ -376,6 +384,7 @@ function liftedProperties<F>(
             drawPredicate(tc),
           )[name];
           const limit = tc.draw(limitsFor(xs.length), "limit");
+          const { keepOrder } = drawOrder(tc);
           const kind = drawSourceKind(tc);
           const delays = delaysFor(tc, xs.length);
           const expected = model(xs);
@@ -387,9 +396,13 @@ function liftedProperties<F>(
           ).toStrictEqual(expected);
 
           const par = await withDeadline(
-            pipe(sourceOf(kind, xs, delays), apply, AI.toArrayPar(limit))(),
+            pipe(
+              sourceOf(kind, xs, delays),
+              apply,
+              AI.toArrayPar(limit, { keepOrder }),
+            )(),
           );
-          if (oneToOne) {
+          if (oneToOne && keepOrder) {
             expect(par).toStrictEqual(expected);
           } else {
             expect(canonical(par)).toStrictEqual(canonical(expected));

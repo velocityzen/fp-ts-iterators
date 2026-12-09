@@ -64,12 +64,17 @@ for await (const line of AI.toAsyncGenerator(lines)) {
 }
 ```
 
-- **Parallel folds keep the source order.** `toArrayPar(n)` gives the same
-  result as `toArraySeq()` for a source read directly or through one-to-one
-  combinators such as `map` and `flatMapTask`, and the `AsyncIterableEither`
-  and `AsyncIterableOption` versions stop at the first `Left` or `None` in that
-  order. `filter` and `flatMap` can hand out elements in a different order
-  under parallel pulls, and the `toIterable*` folds return completion order.
+- **Parallel folds keep the source order only when asked.** By default
+  `toArrayPar(n)` and the other `*Par` folds take values as their pulls
+  finish, the cheapest way. With `toArrayPar(n, { keepOrder: true })` the
+  result is the same as `toArraySeq()` for a source read directly or through
+  one-to-one combinators such as `map` and `flatMapTask`, and the
+  `AsyncIterableEither` and `AsyncIterableOption` versions stop at the first
+  `Left` or `None` in that order. `foldMapPar(M, n, { keepOrder: true })`
+  combines in that order too, so it matches `foldMapSeq` for any monoid.
+  `flatMap` takes the same option, `flatMap(f, { keepOrder: true })`, to hand
+  its values out in source order under parallel pulls. `filter` and
+  `flatMapIterable` can hand out elements in a different order.
 - **Errors** from a source reject the fold with "This should never have
   happened", the original error as its `cause`. Wrap a source that can fail
   with `AsyncIterableEither.tryCatch` or `AsyncIterableOption.tryCatch` to get

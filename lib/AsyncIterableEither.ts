@@ -15,7 +15,6 @@ import {
   apS as apS_,
   apSecond as apSecond_,
 } from "fp-ts/lib/Apply.js";
-import * as A from "fp-ts/lib/Array.js";
 import * as chainable from "fp-ts/lib/Chain.js";
 import * as E from "fp-ts/lib/Either.js";
 import { Either } from "fp-ts/lib/Either.js";
@@ -55,10 +54,7 @@ import { LazyArg, flow, identity, pipe } from "fp-ts/lib/function.js";
 import { MonadTask2 } from "fp-ts/lib/MonadTask.js";
 import * as AI from "./AsyncIterable.js";
 import { AsyncIterableOption } from "./AsyncIterableOption.js";
-import {
-  collectLimited,
-  reduceUntilWithIndexLimitedLazy,
-} from "./internalReduce.js";
+import { collect } from "./internalReduce.js";
 import * as I from "./Iterable.js";
 import { asUnit as asUnit_, as as as_, dual, tap as tap_ } from "./internal.js";
 
@@ -1280,31 +1276,15 @@ export {
 export const apS = apS_(Apply);
 
 /**
- * the order of the results does not corresponds to the order of async iterator elements
+ * Collects the `Right` values into an Iterable, pulling up to `limit` at a
+ * time, and stops at the first `Left`. See [`toArrayPar`](#toarraypar) for
+ * the order, and `keepOrder`.
+ *
  * @category folding
  * @since 1.0.0
  */
-export function toIterablePar<E, A>(limit: number) {
-  return flow(
-    reduceUntilWithIndexLimitedLazy<Either<E, A>, Either<E, Array<A>>>(
-      limit,
-      E.isRight,
-      () => E.right(A.zero<A>()),
-      (_, b, a) => {
-        if (E.isLeft(a)) {
-          return a;
-        }
-
-        if (E.isLeft(b)) {
-          return b;
-        }
-
-        b.right.push(a.right);
-        return b;
-      },
-    ),
-    TE.map(I.fromReadonlyArray),
-  );
+export function toIterablePar<E, A>(limit: number, options?: AI.OrderOptions) {
+  return flow(toArrayPar<E, A>(limit, options), TE.map(I.fromReadonlyArray));
 }
 
 /**
@@ -1314,8 +1294,11 @@ export function toIterablePar<E, A>(limit: number) {
  * @category folding
  * @since 1.0.0
  */
-export function toIterableLimited<E, A>(limit: number) {
-  return toIterablePar<E, A>(limit);
+export function toIterableLimited<E, A>(
+  limit: number,
+  options?: AI.OrderOptions,
+) {
+  return toIterablePar<E, A>(limit, options);
 }
 
 /**
@@ -1330,19 +1313,21 @@ export function toIterableSeq<E, A>() {
  * Collects the `Right` values into an Array, pulling up to `limit` at a time,
  * and stops at the first `Left`.
  *
- * Values come in the order their pulls started, and "first" means first in
- * that order, so for a source read directly, or through one-to-one
- * combinators, the result is the same as `toArraySeq`: every `Right` in
- * source order, or the first `Left`.
+ * By default values come as their pulls finish, and the fold stops at the
+ * first `Left` to arrive. With `{ keepOrder: true }` values come in the order
+ * their pulls started, and "first" means first in that order, so for a source
+ * read directly, or through one-to-one combinators, the result is the same as
+ * `toArraySeq`: every `Right` in source order, or the first `Left`.
  *
  * @category folding
  * @since 1.0.0
  */
 export function toArrayPar<E, A>(
   limit: number,
+  options?: AI.OrderOptions,
 ): (fa: AsyncIterableEither<E, A>) => TE.TaskEither<E, Array<A>> {
   return flow(
-    collectLimited<Either<E, A>>(limit, E.isRight),
+    collect<Either<E, A>>(limit, E.isRight, options?.keepOrder),
     T.map(({ values, stop }) =>
       O.isSome(stop) && E.isLeft(stop.value)
         ? E.left(stop.value.left)
@@ -1358,8 +1343,8 @@ export function toArrayPar<E, A>(
  * @category folding
  * @since 1.0.0
  */
-export function toArrayLimited<E, A>(limit: number) {
-  return toArrayPar<E, A>(limit);
+export function toArrayLimited<E, A>(limit: number, options?: AI.OrderOptions) {
+  return toArrayPar<E, A>(limit, options);
 }
 
 /**

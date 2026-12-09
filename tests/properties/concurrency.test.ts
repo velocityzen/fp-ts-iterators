@@ -12,6 +12,7 @@ import { getAsyncIteratorNextTask } from "../../lib/AsyncIterableReduce";
 import {
   Bag,
   ControlledSource,
+  drawOrder,
   eagerSource,
   elements,
   hops,
@@ -286,12 +287,17 @@ describe("folds over sources that answer immediately", () => {
         }),
         "delays",
       );
+      const { keepOrder, view } = drawOrder(tc);
 
       expect(
-        await withDeadline(
-          AI.toArrayPar<number>(limit)(eagerSource(xs, delays))(),
+        view(
+          await withDeadline(
+            AI.toArrayPar<number>(limit, { keepOrder })(
+              eagerSource(xs, delays),
+            )(),
+          ),
         ),
-      ).toStrictEqual(xs);
+      ).toStrictEqual(view(xs));
       expect(
         await withDeadline(
           AI.foldMapPar(Bag, limit)((n: number) => [n])(
@@ -300,24 +306,29 @@ describe("folds over sources that answer immediately", () => {
         ),
       ).toStrictEqual(sorted(xs));
       expect(
-        await withDeadline(
-          AIE.toArrayPar<never, number>(limit)(
-            eagerSource(
-              xs.map((n) => E.right(n)),
-              delays,
-            ),
-          )(),
+        pipe(
+          await withDeadline(
+            AIE.toArrayPar<never, number>(limit, { keepOrder })(
+              eagerSource(
+                xs.map((n) => E.right(n)),
+                delays,
+              ),
+            )(),
+          ),
+          E.map(view),
         ),
-      ).toStrictEqual(E.right(xs));
+      ).toStrictEqual(E.right(view(xs)));
       expect(
-        await withDeadline(
-          AIO.toArrayPar<number>(limit)(
-            eagerSource(
-              xs.map((n) => O.some(n)),
-              delays,
-            ),
-          )(),
+        view(
+          await withDeadline(
+            AIO.toArrayPar<number>(limit, { keepOrder })(
+              eagerSource(
+                xs.map((n) => O.some(n)),
+                delays,
+              ),
+            )(),
+          ),
         ),
-      ).toStrictEqual(xs);
+      ).toStrictEqual(view(xs));
     }));
 });

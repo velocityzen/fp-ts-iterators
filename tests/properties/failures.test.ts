@@ -10,6 +10,7 @@ import * as AIO from "../../lib/AsyncIterableOption";
 import {
   delaysFor,
   drawFunction,
+  drawOrder,
   drawSource,
   elements,
   failingSource,
@@ -176,6 +177,7 @@ describe("a source that fails part-way (MM-1169)", () => {
       const f = drawFunction(tc);
       const delays = delaysFor(tc, xs.length + 1);
       const limit = tc.draw(limitsFor(xs.length), "limit");
+      const { keepOrder, view } = drawOrder(tc);
       const caught = (fa: AsyncIterable<number>) =>
         pipe(
           fa,
@@ -189,14 +191,16 @@ describe("a source that fails part-way (MM-1169)", () => {
         ),
       ).toStrictEqual(expected(xs, failAt, f));
       expect(
-        await withDeadline(
-          pipe(
-            failingSource(xs, failAt, delays),
-            caught,
-            AI.toArrayPar(limit),
-          )(),
+        view(
+          await withDeadline(
+            pipe(
+              failingSource(xs, failAt, delays),
+              caught,
+              AI.toArrayPar(limit, { keepOrder }),
+            )(),
+          ),
         ),
-      ).toStrictEqual(expected(xs, failAt, f));
+      ).toStrictEqual(view(expected(xs, failAt, f)));
     }));
 
   test("AIO.tryCatch gives a None in place of each failed pull", () =>
@@ -204,32 +208,34 @@ describe("a source that fails part-way (MM-1169)", () => {
       const xs = tc.draw(values, "xs");
       const failAt = drawFailures(tc, xs.length);
       const limit = tc.draw(limitsFor(xs.length), "limit");
+      const { keepOrder, view } = drawOrder(tc);
 
       const out = await withDeadline(
         pipe(
           failingSource(xs, failAt, delaysFor(tc, xs.length + 1)),
           AIO.tryCatch,
-          AI.toArrayPar(limit),
+          AI.toArrayPar(limit, { keepOrder }),
         )(),
       );
 
-      expect(out).toStrictEqual(
-        expected(xs, failAt, (x) => x).map(O.fromEither),
+      expect(view(out)).toStrictEqual(
+        view(expected(xs, failAt, (x) => x).map(O.fromEither)),
       );
     }));
 
-  test("without tryCatch, the fold rejects with the first failure in pull order as its cause", () =>
+  test("without tryCatch, the fold rejects with a failure it reached as its cause", () =>
     hegel.testAsync(async (tc) => {
       const xs = tc.draw(values, "xs");
       const failAt = drawFailures(tc, xs.length);
       const limit = tc.draw(limitsFor(xs.length), "limit");
+      const { keepOrder, view } = drawOrder(tc);
 
       const outcome = await withDeadline(
         pipe(
           failingSource(xs, failAt, delaysFor(tc, xs.length + 1)),
-          AI.toArrayPar(limit),
+          AI.toArrayPar(limit, { keepOrder }),
         )().then(
-          (out) => ({ resolved: out }),
+          (out) => ({ resolved: view(out) }),
           (rejected: unknown) => ({ rejected }),
         ),
       );
@@ -237,7 +243,7 @@ describe("a source that fails part-way (MM-1169)", () => {
       // a failure after the end pull is never reached
       const reached = [...failAt].filter((i) => i <= xs.length);
       if (reached.length === 0) {
-        expect(outcome).toStrictEqual({ resolved: xs });
+        expect(outcome).toStrictEqual({ resolved: view(xs) });
       } else {
         expect(outcome).toHaveProperty("rejected");
         const { rejected } = outcome as { rejected: Error };
@@ -267,10 +273,15 @@ describe("values JavaScript treats specially (MM-1169)", () => {
         "xs",
       );
       const limit = tc.draw(limitsFor(xs.length), "limit");
+      const { keepOrder, view } = drawOrder(tc);
 
       expect(
-        await withDeadline(AI.toArrayPar(limit)(drawSource(tc, xs))()),
-      ).toStrictEqual(xs);
+        view(
+          await withDeadline(
+            AI.toArrayPar(limit, { keepOrder })(drawSource(tc, xs))(),
+          ),
+        ),
+      ).toStrictEqual(view(xs));
       expect(
         await withDeadline(
           pipe(

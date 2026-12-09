@@ -877,12 +877,22 @@ describe("ap without shared state (MM-1102, MM-1112)", () => {
   });
 });
 
-describe("toArrayPar keeps source order (MM-1098)", () => {
-  test("when later tasks finish first", async () => {
+describe("toArrayPar keeps source order when asked (MM-1098, MM-1177)", () => {
+  test("by default, values come as their pulls finish", async () => {
     const values = await pipe(
       AI.fromIterable([1, 2, 3]),
       AI.flatMapTask((a) => T.delay(60 - a * 20)(T.of(a))),
       AI.toArrayPar(3),
+    )();
+
+    expect(values).toStrictEqual([3, 2, 1]);
+  });
+
+  test("when later tasks finish first", async () => {
+    const values = await pipe(
+      AI.fromIterable([1, 2, 3]),
+      AI.flatMapTask((a) => T.delay(60 - a * 20)(T.of(a))),
+      AI.toArrayPar(3, { keepOrder: true }),
     )();
 
     expect(values).toStrictEqual([1, 2, 3]);
@@ -1051,7 +1061,7 @@ describe("*WithIndex under parallel pulls (MM-1124)", () => {
     const values = await pipe(
       delayed([10, 20, 30], [20, 0, 5]),
       AI.mapWithIndex((i, a: number) => [i, a]),
-      AI.toArrayPar(3),
+      AI.toArrayPar(3, { keepOrder: true }),
     )();
 
     expect(values).toStrictEqual([
@@ -1091,7 +1101,7 @@ describe("tap variants keep the source order (MM-1126)", () => {
     const values = await pipe(
       delayed([1, 2, 3], [20, 0, 5]),
       AI.tapTask((n: number) => T.fromIO(() => seen.push(n))),
-      AI.toArrayPar(3),
+      AI.toArrayPar(3, { keepOrder: true }),
     )();
 
     expect(values).toStrictEqual([1, 2, 3]);
@@ -1103,7 +1113,7 @@ describe("tap variants keep the source order (MM-1126)", () => {
     const values = await pipe(
       delayed([1, 2, 3], [20, 0, 5]),
       AI.tapIO((n: number) => () => seen.push(n)),
-      AI.toArrayPar(3),
+      AI.toArrayPar(3, { keepOrder: true }),
     )();
 
     expect(values).toStrictEqual([1, 2, 3]);

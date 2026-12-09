@@ -566,10 +566,11 @@ the way the `AsyncIterableEither` folds stop at the first `Left`.
 A `None` (for example an error caught by `tryCatch`) ends the fold, and
 no new pull starts after it.
 
-Values come in the order their pulls started, and "first" means first in
-that order, so for a source read directly, or through one-to-one
-combinators, the result is the same as `toArraySeq`: every value before
-the first `None`, in source order.
+By default values come as their pulls finish, and the fold stops at the
+first `None` to arrive. With `{ keepOrder: true }` values come in the order
+their pulls started, and "first" means first in that order, so for a source
+read directly, or through one-to-one combinators, the result is the same as
+`toArraySeq`: every value before the first `None`, in source order.
 
 To skip `None` values and keep going instead, collect with
 `AsyncIterable.toArraySeq()` and apply `Array.compact`.
@@ -577,7 +578,10 @@ To skip `None` values and keep going instead, collect with
 **Signature**
 
 ```ts
-export declare function toArrayPar<A>(limit: number): (fa: AsyncIterableOption<A>) => Task<Array<A>>
+export declare function toArrayPar<A>(
+  limit: number,
+  options?: AI.OrderOptions
+): (fa: AsyncIterableOption<A>) => Task<Array<A>>
 ```
 
 Added in v1.0.0
@@ -596,12 +600,13 @@ Added in v1.0.0
 
 Collects the `Some` values into an Iterable, stopping at the first `None`,
 the way the `AsyncIterableEither` folds stop at the first `Left`.
-See [`toArrayPar`](#toarraypar) for details, including the order.
+See [`toArrayPar`](#toarraypar) for details, including the order and
+`keepOrder`.
 
 **Signature**
 
 ```ts
-export declare function toIterablePar<A>(limit: number)
+export declare function toIterablePar<A>(limit: number, options?: AI.OrderOptions)
 ```
 
 Added in v1.0.0
@@ -623,7 +628,7 @@ Same as [`toArrayPar`](#toarraypar).
 **Signature**
 
 ```ts
-export declare function toArrayLimited<A>(limit: number)
+export declare function toArrayLimited<A>(limit: number, options?: AI.OrderOptions)
 ```
 
 Added in v1.0.0
@@ -635,7 +640,7 @@ Same as [`toIterablePar`](#toiterablepar).
 **Signature**
 
 ```ts
-export declare function toIterableLimited<A>(limit: number)
+export declare function toIterableLimited<A>(limit: number, options?: AI.OrderOptions)
 ```
 
 Added in v1.0.0

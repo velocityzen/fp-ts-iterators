@@ -53,7 +53,7 @@ import * as TO from "fp-ts/lib/TaskOption.js";
 import { LazyArg, flow, identity, pipe } from "fp-ts/lib/function.js";
 import * as AI from "./AsyncIterable.js";
 import { AsyncIterableEither } from "./AsyncIterableEither.js";
-import { collectLimited } from "./internalReduce.js";
+import { collect } from "./internalReduce.js";
 import * as I from "./Iterable.js";
 import { asUnit as asUnit_, as as as_, dual, tap as tap_ } from "./internal.js";
 import { flatMap as flatMap_ } from "./internalOption.js";
@@ -894,12 +894,14 @@ export const apS = /*#__PURE__*/ apS_(Apply);
 /**
  * Collects the `Some` values into an Iterable, stopping at the first `None`,
  * the way the `AsyncIterableEither` folds stop at the first `Left`.
- * See [`toArrayPar`](#toarraypar) for details, including the order.
+ * See [`toArrayPar`](#toarraypar) for details, including the order and
+ * `keepOrder`.
+ *
  * @category folding
  * @since 1.0.0
  */
-export function toIterablePar<A>(limit: number) {
-  return flow(toArrayPar<A>(limit), T.map(I.fromReadonlyArray));
+export function toIterablePar<A>(limit: number, options?: AI.OrderOptions) {
+  return flow(toArrayPar<A>(limit, options), T.map(I.fromReadonlyArray));
 }
 
 /**
@@ -909,8 +911,8 @@ export function toIterablePar<A>(limit: number) {
  * @category folding
  * @since 1.0.0
  */
-export function toIterableLimited<A>(limit: number) {
-  return toIterablePar<A>(limit);
+export function toIterableLimited<A>(limit: number, options?: AI.OrderOptions) {
+  return toIterablePar<A>(limit, options);
 }
 
 /**
@@ -927,10 +929,11 @@ export function toIterableSeq<A>() {
  * A `None` (for example an error caught by `tryCatch`) ends the fold, and
  * no new pull starts after it.
  *
- * Values come in the order their pulls started, and "first" means first in
- * that order, so for a source read directly, or through one-to-one
- * combinators, the result is the same as `toArraySeq`: every value before
- * the first `None`, in source order.
+ * By default values come as their pulls finish, and the fold stops at the
+ * first `None` to arrive. With `{ keepOrder: true }` values come in the order
+ * their pulls started, and "first" means first in that order, so for a source
+ * read directly, or through one-to-one combinators, the result is the same as
+ * `toArraySeq`: every value before the first `None`, in source order.
  *
  * To skip `None` values and keep going instead, collect with
  * `AsyncIterable.toArraySeq()` and apply `Array.compact`.
@@ -940,9 +943,10 @@ export function toIterableSeq<A>() {
  */
 export function toArrayPar<A>(
   limit: number,
+  options?: AI.OrderOptions,
 ): (fa: AsyncIterableOption<A>) => Task<Array<A>> {
   return flow(
-    collectLimited<Option<A>>(limit, O.isSome),
+    collect<Option<A>>(limit, O.isSome, options?.keepOrder),
     T.map(({ values }) =>
       values.flatMap((a) => (O.isSome(a) ? [a.value] : [])),
     ),
@@ -956,8 +960,8 @@ export function toArrayPar<A>(
  * @category folding
  * @since 1.0.0
  */
-export function toArrayLimited<A>(limit: number) {
-  return toArrayPar<A>(limit);
+export function toArrayLimited<A>(limit: number, options?: AI.OrderOptions) {
+  return toArrayPar<A>(limit, options);
 }
 
 /**
