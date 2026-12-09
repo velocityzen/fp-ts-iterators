@@ -55,7 +55,10 @@ import { LazyArg, flow, identity, pipe } from "fp-ts/lib/function";
 import { MonadTask2 } from "fp-ts/lib/MonadTask";
 import * as AI from "./AsyncIterable";
 import { AsyncIterableOption } from "./AsyncIterableOption";
-import { reduceUntilWithIndexLimitedLazy } from "./internalReduce";
+import {
+  collectLimited,
+  reduceUntilWithIndexLimitedLazy,
+} from "./internalReduce";
 import * as I from "./Iterable";
 import {
   asUnit as asUnit_,
@@ -1310,27 +1313,27 @@ export function toIterableSeq<E, A>() {
 }
 
 /**
- * preserves the order of elements coming from async iterator and corresponding results
+ * Collects the `Right` values into an Array, pulling up to `limit` at a time,
+ * and stops at the first `Left`.
+ *
+ * Values come in the order their pulls started, and "first" means first in
+ * that order, so for a source read directly, or through one-to-one
+ * combinators, the result is the same as `toArraySeq`: every `Right` in
+ * source order, or the first `Left`.
+ *
  * @category folding
  * @since 1.0.0
  */
-export function toArrayLimited<E, A>(limit: number) {
-  return reduceUntilWithIndexLimitedLazy<Either<E, A>, Either<E, Array<A>>>(
-    limit,
-    E.isRight,
-    () => E.right(A.zero<A>()),
-    (i, b, a) => {
-      if (E.isLeft(a)) {
-        return a;
-      }
-
-      if (E.isLeft(b)) {
-        return b;
-      }
-
-      b.right[i] = a.right;
-      return b;
-    },
+export function toArrayLimited<E, A>(
+  limit: number,
+): (fa: AsyncIterableEither<E, A>) => TE.TaskEither<E, Array<A>> {
+  return flow(
+    collectLimited<Either<E, A>>(limit, E.isRight),
+    T.map(({ values, stop }) =>
+      O.isSome(stop) && E.isLeft(stop.value)
+        ? E.left(stop.value.left)
+        : E.right(values.flatMap((a) => (E.isRight(a) ? [a.right] : []))),
+    ),
   );
 }
 

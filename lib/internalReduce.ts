@@ -64,8 +64,12 @@ export function reduceUntilWithIndexLimitedLazy<A, B>(
         }
 
         running++;
+        // numbered when the pull starts, so `f` sees the order pulls began in
+        const i = index++;
         next()
-          .then(didRun)
+          .then((value) => {
+            didRun(i, value);
+          })
           .catch((cause: unknown) => {
             isDone = true;
 
@@ -78,11 +82,11 @@ export function reduceUntilWithIndexLimitedLazy<A, B>(
           });
       }
 
-      function didRun(value: O.Option<A>) {
+      function didRun(i: number, value: O.Option<A>) {
         if (O.isNone(value)) {
           isDone = true;
         } else {
-          out = f(index++, out, value.value);
+          out = f(i, out, value.value);
 
           if (!until(value.value)) {
             isDone = true;
@@ -105,4 +109,65 @@ export function reduceUntilWithIndexLimitedLazy<A, B>(
         run();
       }
     });
+}
+
+/** @internal */
+export interface Collected<A> {
+  /** the values before `stop`, in the order their pulls started */
+  values: Array<A>;
+  /** the first value, in that order, that failed `until` */
+  stop: O.Option<A>;
+}
+
+/**
+ * Collects values in the order their pulls started, which is the source
+ * order for a source read directly or through one-to-one combinators, and
+ * stops at the first value in that order that fails `until`.
+ *
+ * Pulls start in index order, so by the time every pull has settled, every
+ * value before the stopping one has arrived: with any `limit` the result is
+ * the same as with `limit = 1`.
+ *
+ * @internal
+ */
+export function collectLimited<A>(
+  limit: number,
+  until: (a: A) => boolean,
+): (iterable: AsyncIterable<A>) => T.Task<Collected<A>> {
+  interface Slots {
+    values: Array<A>;
+    stopAt: number;
+    stop: O.Option<A>;
+  }
+
+  const reduce = reduceUntilWithIndexLimitedLazy<A, Slots>(
+    limit,
+    until,
+    () => ({ values: [], stopAt: Infinity, stop: O.none }),
+    (i, slots, a) => {
+      if (!until(a)) {
+        if (i < slots.stopAt) {
+          slots.stopAt = i;
+          slots.stop = O.some(a);
+        }
+      } else {
+        slots.values[i] = a;
+      }
+      return slots;
+    },
+  );
+
+  return (iterable) => {
+    const run = reduce(iterable);
+
+    return async () => {
+      const { values, stopAt, stop } = await run();
+      return {
+        // a pull that found the end can leave a gap before a later value;
+        // filter skips gaps and keeps every value, `undefined` included
+        values: values.filter((_, i) => i < stopAt),
+        stop,
+      };
+    };
+  };
 }

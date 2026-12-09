@@ -23,7 +23,10 @@ export function getAsyncIteratorNextTask<A>(
  * - until: predicate if the function should keep pulling values from the iterator
  * - b: reducer accumulator initial value. Every run starts from this same value,
  *   so `f` must not mutate it.
- * - f: reducer function.
+ * - f: reducer function. Its index is the order the value's pull started in,
+ *   which is the source position for a source read directly. With `limit > 1`
+ *   values can arrive out of that order, and a pull that found the end can
+ *   leave a gap in it.
  *
  * @category sequencing
  * @since 1.0.0

@@ -13,6 +13,7 @@ import {
   drawExpansion,
   drawFunction,
   drawPredicate,
+  hops,
   limits,
   pullSource,
   sorted,
@@ -197,7 +198,8 @@ describe("parallel folds collect every element", () => {
     expect(out).toStrictEqual([]);
   });
 
-  test.fails("toArrayPar keeps source order (MM-1098)", () =>
+  // toArrayPar used to return completion order (MM-1098).
+  test("toArrayPar keeps source order", () =>
     hegel.testAsync(async (tc) => {
       const xs = tc.draw(values, "xs");
       const limit = tc.draw(limits, "limit");
@@ -206,8 +208,29 @@ describe("parallel folds collect every element", () => {
       const out = await withDeadline(pipe(source, AI.toArrayPar(limit))());
 
       expect(out).toStrictEqual(xs);
-    }),
-  );
+    }));
+
+  test("toArrayPar keeps source order when tasks finish out of order", () =>
+    hegel.testAsync(async (tc) => {
+      const xs = tc.draw(values, "xs");
+      const limit = tc.draw(limits, "limit");
+      const f = drawFunction(tc);
+      const taskDelays = delaysFor(tc, xs.length);
+
+      const out = await withDeadline(
+        pipe(
+          pullSource(xs),
+          AI.mapWithIndex((i, n: number) => [i, n] as const),
+          AI.flatMapTask(([i, n]) => async () => {
+            await hops(taskDelays[i] ?? 0);
+            return f(n);
+          }),
+          AI.toArrayPar(limit),
+        )(),
+      );
+
+      expect(out).toStrictEqual(xs.map(f));
+    }));
 });
 
 describe("AsyncIterableEither stops at the first Left", () => {
@@ -232,7 +255,9 @@ describe("AsyncIterableEither stops at the first Left", () => {
       expect(out).toStrictEqual(firstLeft ?? E.right(xs.map(f)));
     }));
 
-  test("toArrayPar returns one of the Lefts, or every Right", () =>
+  // toArrayPar used to return any of the Lefts, in completion order
+  // (MM-1098).
+  test("toArrayPar gives the same result as toArraySeq", () =>
     hegel.testAsync(async (tc) => {
       const xs = tc.draw(values, "xs");
       const lefts = tc.draw(
@@ -241,17 +266,13 @@ describe("AsyncIterableEither stops at the first Left", () => {
       );
       const limit = tc.draw(limits, "limit");
       const items = xs.map((n, i): E.Either<string, number> =>
-        lefts[i] ? E.left(`e${i}`) : E.right(n),
+        lefts[i] ? E.left(`e${String(i)}`) : E.right(n),
       );
       const source = pullSource(items, delaysFor(tc, items.length));
 
       const out = await withDeadline(pipe(source, AIE.toArrayPar(limit))());
 
-      if (items.some(E.isLeft)) {
-        expect(items.filter(E.isLeft)).toContainEqual(out);
-      } else {
-        expect(E.map(sorted)(out)).toStrictEqual(E.right(sorted(xs)));
-      }
+      expect(out).toStrictEqual(items.find(E.isLeft) ?? E.right(xs));
     }));
 });
 
@@ -275,5 +296,22 @@ describe("AsyncIterableOption stops at the first None", () => {
       expect(out).toStrictEqual(
         xs.slice(0, end === -1 ? xs.length : end).map(f),
       );
+    }));
+
+  test("toArrayPar gives the same result as toArraySeq", () =>
+    hegel.testAsync(async (tc) => {
+      const xs = tc.draw(values, "xs");
+      const nones = tc.draw(
+        gs.arrays(gs.booleans(), { minSize: xs.length, maxSize: xs.length }),
+        "nones",
+      );
+      const limit = tc.draw(limits, "limit");
+      const items = xs.map((n, i) => (nones[i] ? O.none : O.some(n)));
+      const source = pullSource(items, delaysFor(tc, items.length));
+
+      const out = await withDeadline(pipe(source, AIO.toArrayPar(limit))());
+
+      const end = items.findIndex(O.isNone);
+      expect(out).toStrictEqual(xs.slice(0, end === -1 ? xs.length : end));
     }));
 });

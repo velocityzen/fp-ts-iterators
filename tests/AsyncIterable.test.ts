@@ -775,3 +775,15 @@ describe("ap without shared state (MM-1102, MM-1112)", () => {
     expect(out).toStrictEqual([]);
   });
 });
+
+describe("toArrayPar keeps source order (MM-1098)", () => {
+  test("when later tasks finish first", async () => {
+    const values = await pipe(
+      AI.fromIterable([1, 2, 3]),
+      AI.flatMapTask((a) => T.delay(60 - a * 20)(T.of(a))),
+      AI.toArrayPar(3),
+    )();
+
+    expect(values).toStrictEqual([1, 2, 3]);
+  });
+});

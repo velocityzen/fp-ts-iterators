@@ -15,7 +15,6 @@ import {
   apS as apS_,
   apSecond as apSecond_,
 } from "fp-ts/lib/Apply";
-import * as A from "fp-ts/lib/Array";
 import * as chainable from "fp-ts/lib/Chain";
 import { Compactable1, compact as compact_ } from "fp-ts/lib/Compactable";
 import { Either } from "fp-ts/lib/Either";
@@ -51,7 +50,7 @@ import * as TO from "fp-ts/lib/TaskOption";
 import { LazyArg, flow, identity, pipe } from "fp-ts/lib/function";
 import * as AI from "./AsyncIterable";
 import { AsyncIterableEither } from "./AsyncIterableEither";
-import { reduceUntilWithIndexLimitedLazy } from "./internalReduce";
+import { collectLimited } from "./internalReduce";
 import * as I from "./Iterable";
 import {
   asUnit as asUnit_,
@@ -842,8 +841,7 @@ export const apS = /*#__PURE__*/ apS_(Apply);
 /**
  * Collects the `Some` values into an Iterable, stopping at the first `None`,
  * the way the `AsyncIterableEither` folds stop at the first `Left`.
- * See [`toArrayLimited`](#toarraylimited) for details.
- * The order of the results does not correspond to the order of async iterator elements.
+ * See [`toArrayLimited`](#toarraylimited) for details, including the order.
  * @category folding
  * @since 1.0.0
  */
@@ -871,33 +869,27 @@ export function toIterableSeq<A>() {
  * Collects the `Some` values into an Array, stopping at the first `None`,
  * the way the `AsyncIterableEither` folds stop at the first `Left`.
  * A `None` (for example an error caught by `tryCatch`) ends the fold, and
- * nothing after it is pulled.
+ * no new pull starts after it.
  *
- * With `limit > 1`, values that were already being pulled when the `None`
- * arrived are still collected.
+ * Values come in the order their pulls started, and "first" means first in
+ * that order, so for a source read directly, or through one-to-one
+ * combinators, the result is the same as `toArraySeq`: every value before
+ * the first `None`, in source order.
  *
  * To skip `None` values and keep going instead, collect with
  * `AsyncIterable.toArraySeq()` and apply `Array.compact`.
  *
- * The order of the results does not correspond to the order of async iterator elements.
- * If you need to keep the order use the `AsyncIterable` version of this function.
- *
  * @category folding
  * @since 1.0.0
  */
-export function toArrayLimited<A>(limit: number) {
-  return reduceUntilWithIndexLimitedLazy<Option<A>, Array<A>>(
-    limit,
-    O.isSome,
-    () => A.zero<A>(),
-    (_, b, a) => {
-      if (O.isNone(a)) {
-        return b;
-      }
-
-      b.push(a.value);
-      return b;
-    },
+export function toArrayLimited<A>(
+  limit: number,
+): (fa: AsyncIterableOption<A>) => Task<Array<A>> {
+  return flow(
+    collectLimited<Option<A>>(limit, O.isSome),
+    T.map(({ values }) =>
+      values.flatMap((a) => (O.isSome(a) ? [a.value] : [])),
+    ),
   );
 }
 

@@ -51,6 +51,7 @@ import {
 import * as AG from "./AsyncGenerator";
 import {
   getAsyncIteratorNextTask,
+  collectLimited,
   reduceUntilWithIndexLimitedLazy,
 } from "./internalReduce";
 import * as I from "./Iterable";
@@ -1101,19 +1102,21 @@ export function toIterableSeq<A>() {
 }
 
 /**
- * preserves the order of elements coming from async iterator and corresponding results
+ * Collects the values into an Array, pulling up to `limit` at a time.
+ *
+ * The values come in the order their pulls started, whatever order the pulls
+ * finish in. For a source read directly, or through one-to-one combinators
+ * such as `map` and `flatMapTask`, that is the source order, the same as
+ * `toArraySeq`. Combinators that skip or expand elements (`filter`,
+ * `flatMap`) can hand out elements in a different order under parallel pulls.
+ *
  * @category folding
  * @since 1.0.0
  */
 export function toArrayLimited<A>(limit: number) {
-  return reduceUntilWithIndexLimitedLazy<A, Array<A>>(
-    limit,
-    constTrue,
-    () => A.zero<A>(),
-    (i, b, a) => {
-      b[i] = a;
-      return b;
-    },
+  return flow(
+    collectLimited<A>(limit, constTrue),
+    T.map(({ values }) => values),
   );
 }
 
