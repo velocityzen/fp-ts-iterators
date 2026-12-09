@@ -319,8 +319,10 @@ export const mapWithIndex =
     let i = 0;
     return {
       async *[Symbol.asyncIterator]() {
+        // the element's position in the source: this read starts now
+        const index = i++;
         for await (const a of source) {
-          yield f(i++, a);
+          yield f(index, a);
         }
       },
     };
@@ -700,8 +702,10 @@ export const flatMapTaskWithIndex =
 
     return {
       async *[Symbol.asyncIterator]() {
+        // the element's position in the source: this read starts now
+        const index = i++;
         for await (const a of source) {
-          yield await f(i++, a)();
+          yield await f(index, a)();
         }
       },
     };
@@ -809,8 +813,10 @@ export const filterWithIndex: {
     let i = 0;
 
     async function* next(): AsyncGenerator<A> {
+      // the element's position in the source: this read starts now
+      const index = i++;
       for await (const a of source) {
-        if (predicateWithIndex(i++, a)) {
+        if (predicateWithIndex(index, a)) {
           yield a;
         } else {
           yield* next();
@@ -862,8 +868,10 @@ export const filterTaskWithIndex: {
     let i = 0;
 
     async function* next(): AsyncGenerator<A> {
+      // the element's position in the source: this read starts now
+      const index = i++;
       for await (const a of source) {
-        if (await predicateWithIndex(i++, a)()) {
+        if (await predicateWithIndex(index, a)()) {
           yield a;
         } else {
           yield* next();
@@ -906,8 +914,10 @@ export const filterMapWithIndex =
     let i = 0;
 
     async function* next(): AsyncGenerator<B> {
+      // the element's position in the source: this read starts now
+      const index = i++;
       for await (const a of source) {
-        const optionB = f(i++, a);
+        const optionB = f(index, a);
         if (O.isSome(optionB)) {
           yield optionB.value;
         } else {
@@ -938,8 +948,10 @@ export const filterMapTaskWithIndex =
     let i = 0;
 
     async function* next(): AsyncGenerator<B> {
+      // the element's position in the source: this read starts now
+      const index = i++;
       for await (const a of source) {
-        const optionB = await f(i++, a)();
+        const optionB = await f(index, a)();
         if (O.isSome(optionB)) {
           yield optionB.value;
         } else {

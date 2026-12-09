@@ -998,3 +998,52 @@ describe("flatMapTaskOption (MM-1127)", () => {
     ]);
   });
 });
+
+describe("*WithIndex counts every element (MM-1124)", () => {
+  const source = () =>
+    AI.fromIterable<E.Either<string, string>>([
+      E.left("x"),
+      E.right("a"),
+      E.right("b"),
+    ]);
+
+  test("filterWithIndex and filterMapWithIndex agree", async () => {
+    const keepOdd = (i: number) => i % 2 === 1;
+
+    expect(
+      await pipe(source(), AIE.filterWithIndex(keepOdd), AI.toArraySeq())(),
+    ).toStrictEqual([E.left("x"), E.right("a")]);
+    expect(
+      await pipe(
+        source(),
+        AIE.filterMapWithIndex((i, a: string) =>
+          keepOdd(i) ? O.some(a) : O.none,
+        ),
+        AI.toArraySeq(),
+      )(),
+    ).toStrictEqual([E.left("x"), E.right("a")]);
+  });
+
+  test("the task variants pass the same index", async () => {
+    const seen: Array<number> = [];
+    const record = (i: number) => {
+      seen.push(i);
+      return true;
+    };
+
+    await pipe(
+      source(),
+      AIE.filterTaskEitherWithIndex((i) => TE.of(record(i))),
+      AI.toArraySeq(),
+    )();
+    await pipe(
+      source(),
+      AIE.filterMapTaskWithIndex((i, a: string) =>
+        T.of(O.some(record(i) && a)),
+      ),
+      AI.toArraySeq(),
+    )();
+
+    expect(seen).toStrictEqual([1, 2, 1, 2]);
+  });
+});

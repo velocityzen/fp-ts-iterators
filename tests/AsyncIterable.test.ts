@@ -984,3 +984,43 @@ describe("unfoldTask (MM-1125)", () => {
     expect(await next()).toStrictEqual(O.none);
   });
 });
+
+describe("*WithIndex under parallel pulls (MM-1124)", () => {
+  // a pull-protocol source whose elements take different times to arrive
+  const delayed = (items: Array<number>, delays: Array<number>) => {
+    let cursor = 0;
+    return {
+      async *[Symbol.asyncIterator]() {
+        const i = cursor++;
+        if (i < items.length) {
+          await new Promise((resolve) => setTimeout(resolve, delays[i]));
+          yield items[i];
+        }
+      },
+    };
+  };
+
+  test("mapWithIndex passes the position in the source", async () => {
+    const values = await pipe(
+      delayed([10, 20, 30], [20, 0, 5]),
+      AI.mapWithIndex((i, a: number) => [i, a]),
+      AI.toArrayPar(3),
+    )();
+
+    expect(values).toStrictEqual([
+      [0, 10],
+      [1, 20],
+      [2, 30],
+    ]);
+  });
+
+  test("filterWithIndex keeps the elements at the right positions", async () => {
+    const values = await pipe(
+      delayed([10, 20, 30, 40], [20, 0, 5, 0]),
+      AI.filterWithIndex((i) => i % 2 === 0),
+      AI.toArrayPar(4),
+    )();
+
+    expect([...values].sort()).toStrictEqual([10, 30]);
+  });
+});

@@ -824,6 +824,9 @@ export const MonadTask: MonadTask2<URI> = {
 /**
  * Same as [`filter`](#filter), but passing also the index to the iterating function.
  *
+ * The index is the element's position in the stream, `Left`s included,
+ * whatever order parallel pulls finish in.
+ *
  * @category filtering
  * @since 1.0.0
  */
@@ -866,6 +869,9 @@ export const filter: {
   filterWithIndex<E, A>((_, a) => predicate(a));
 
 /**
+ * The index is the element's position in the stream, `Left`s included,
+ * whatever order parallel pulls finish in.
+ *
  * @category filtering
  * @since 1.0.0
  */
@@ -909,6 +915,9 @@ export interface PredicateTaskEitherWithIndex<I, E, A> {
 }
 
 /**
+ * The index is the element's position in the stream, `Left`s included,
+ * whatever order parallel pulls finish in.
+ *
  * @category filtering
  * @since 1.0.0
  */
@@ -927,11 +936,13 @@ export const filterTaskEitherWithIndex: {
     let i = 0;
 
     async function* next(): AsyncGenerator<E.Either<E, A>> {
+      // the element's position in the source: this read starts now
+      const index = i++;
       for await (const a of source) {
         if (E.isLeft(a)) {
           yield a;
         } else {
-          const predicateEither = await predicateWithIndex(i++, a.right)();
+          const predicateEither = await predicateWithIndex(index, a.right)();
           if (E.isLeft(predicateEither)) {
             yield predicateEither;
           } else if (predicateEither.right) {
@@ -971,6 +982,9 @@ export const filterTaskEither: {
 /**
  * Same as [`filter`](#filter), but passing also the index to the iterating function.
  *
+ * The index is the element's position in the stream, `Left`s included,
+ * whatever order parallel pulls finish in.
+ *
  * @category filtering
  * @since 1.0.0
  */
@@ -982,11 +996,13 @@ export const filterMapWithIndex =
     let i = 0;
 
     async function* next(): AsyncGenerator<E.Either<E, B>> {
+      // the element's position in the source: this read starts now
+      const index = i++;
       for await (const a of source) {
         if (E.isLeft(a)) {
           yield a;
         } else {
-          const optionB = f(i++, a.right);
+          const optionB = f(index, a.right);
           if (O.isSome(optionB)) {
             yield E.right(optionB.value);
           } else {
@@ -1007,6 +1023,9 @@ export const filterMap = <E, A, B>(f: (a: A) => O.Option<B>) =>
   filterMapWithIndex<E, A, B>((_, a) => f(a));
 
 /**
+ * The index is the element's position in the stream, `Left`s included,
+ * whatever order parallel pulls finish in.
+ *
  * @category filtering
  * @since 1.0.0
  */
@@ -1018,11 +1037,13 @@ export const filterMapTaskWithIndex =
     let i = 0;
 
     async function* next(): AsyncGenerator<E.Either<E, B>> {
+      // the element's position in the source: this read starts now
+      const index = i++;
       for await (const a of source) {
         if (E.isLeft(a)) {
           yield a;
         } else {
-          const optionB = await f(i++, a.right)();
+          const optionB = await f(index, a.right)();
           if (O.isSome(optionB)) {
             yield E.right(optionB.value);
           } else {
@@ -1043,6 +1064,9 @@ export const filterMapTask = <E, A, B>(f: (a: A) => T.Task<O.Option<B>>) =>
   filterMapTaskWithIndex<E, A, B>((_, a) => f(a));
 
 /**
+ * The index is the element's position in the stream, `Left`s included,
+ * whatever order parallel pulls finish in.
+ *
  * @category filtering
  * @since 1.0.0
  */
@@ -1054,11 +1078,13 @@ export const filterMapTaskEitherWithIndex =
     let i = 0;
 
     async function* next(): AsyncGenerator<E.Either<E, B>> {
+      // the element's position in the source: this read starts now
+      const index = i++;
       for await (const a of source) {
         if (E.isLeft(a)) {
           yield a;
         } else {
-          const eitherOptionB = await f(i++, a.right)();
+          const eitherOptionB = await f(index, a.right)();
 
           if (E.isLeft(eitherOptionB)) {
             yield eitherOptionB;
