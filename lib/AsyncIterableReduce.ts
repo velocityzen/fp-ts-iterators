@@ -1,4 +1,9 @@
 /**
+ * Building blocks for async folds: a task that pulls one element at a time,
+ * and a general reducer that pulls up to `limit` elements at once. Reach for
+ * them when none of the folds in `AsyncIterable`, `AsyncIterableEither` or
+ * `AsyncIterableOption` fits.
+ *
  * @since 1.0.0
  */
 import * as O from "fp-ts/lib/Option.js";
@@ -6,6 +11,11 @@ import * as T from "fp-ts/lib/Task.js";
 import * as internal from "./internalReduce.js";
 
 /**
+ * A task that pulls the next element of `iterable` each time it runs: `Some`
+ * with the value, or `None` once the source has ended. A value source, such as
+ * `fromIterable`, is restarted when the task is made, so every task reads its
+ * own copy. Runs may overlap: each takes one element.
+ *
  * @category sequencing
  * @since 1.0.0
  */
@@ -16,7 +26,7 @@ export function getAsyncIteratorNextTask<A>(
 }
 
 /**
- * generic async iterable reducer.
+ * Folds `iterable` into one value, pulling up to `limit` elements at a time.
  *
  * - limit: how many values pull in parallel. A positive integer; anything else
  *   (0, negative, fractional, NaN or Infinity) throws a RangeError. Up to 256

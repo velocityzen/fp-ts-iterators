@@ -1290,7 +1290,7 @@ export function toIterablePar<E, A>(limit: number, options?: AI.OrderOptions) {
 /**
  * Same as [`toIterablePar`](#toiterablepar).
  *
- * @deprecated Use [`toIterablePar`](#toiterablepar). Kept as an alias, to be removed in the next major version.
+ * @deprecated Use [`toIterablePar`](#toiterablepar). Kept as an alias, to be removed in 2.0.0.
  * @category folding
  * @since 1.0.0
  */
@@ -1339,7 +1339,7 @@ export function toArrayPar<E, A>(
 /**
  * Same as [`toArrayPar`](#toarraypar).
  *
- * @deprecated Use [`toArrayPar`](#toarraypar). Kept as an alias, to be removed in the next major version.
+ * @deprecated Use [`toArrayPar`](#toarraypar). Kept as an alias, to be removed in 2.0.0.
  * @category folding
  * @since 1.0.0
  */

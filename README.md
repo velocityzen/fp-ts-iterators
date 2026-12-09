@@ -3,15 +3,22 @@
 [![NPM Version](https://img.shields.io/npm/v/fp-ts-iterators.svg?style=flat-square)](https://www.npmjs.com/package/fp-ts-iterators)
 [![NPM Downloads](https://img.shields.io/npm/dt/fp-ts-iterators.svg?style=flat-square)](https://www.npmjs.com/package/fp-ts-iterators)
 
-## Installation
+[fp-ts](https://gcanti.github.io/fp-ts) instances and combinators for
+`Iterable`, `Generator`, `AsyncIterable` and `AsyncGenerator`, with `Either`
+and `Option` streams and folds that pull several elements at once.
 
-To install the stable version:
+**Upgrading from 0.6?** 1.0.0 changes how async iterables meet `for await`,
+how parallel folds order their results and how indices are counted. The
+[upgrade guide](https://github.com/velocityzen/fp-ts-iterators/blob/main/UPGRADING.md)
+lists every change and what to do about it.
+
+## Installation
 
 ```
 npm install fp-ts fp-ts-iterators
 ```
 
-`fp-ts` is a peer dependency. Make sure to always have a single version of `fp-ts` installed in your project. Multiple versions are known to cause `tsc` to hang during compilation. You can check the versions currently installed using `npm ls fp-ts` (make sure there's a single version and all the others are marked as `deduped`).
+It needs Node.js 22 or later. `fp-ts` 2.16 or later is a peer dependency. Make sure to always have a single version of `fp-ts` installed in your project. Multiple versions are known to cause `tsc` to hang during compilation. You can check the versions currently installed using `npm ls fp-ts` (make sure there's a single version and all the others are marked as `deduped`).
 
 Import the whole library, or one module at a time (ESM or CommonJS):
 
@@ -20,20 +27,38 @@ import { AsyncIterable as AI } from "fp-ts-iterators";
 import * as AIE from "fp-ts-iterators/AsyncIterableEither";
 ```
 
+Module paths such as `fp-ts-iterators/AsyncIterableEither` need TypeScript's
+`moduleResolution` set to `node16`, `nodenext` or `bundler`. With the older
+`node` setting, import from the package root.
+
+## Modules
+
+| Module                                                                                                     |                                                                                     |
+| ---------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------- |
+| [`Iterable`](https://velocityzen.github.io/fp-ts-iterators/modules/Iterable.ts.html)                       | Lazy combinators over `Iterable`.                                                   |
+| [`Generator`](https://velocityzen.github.io/fp-ts-iterators/modules/Generator.ts.html)                     | The same over `Generator`.                                                          |
+| [`AsyncIterable`](https://velocityzen.github.io/fp-ts-iterators/modules/AsyncIterable.ts.html)             | Async streams that can be pulled in parallel, and the folds that run them.          |
+| [`AsyncIterableEither`](https://velocityzen.github.io/fp-ts-iterators/modules/AsyncIterableEither.ts.html) | Streams of `Either<E, A>`: elements that can fail, and folds that stop at a `Left`. |
+| [`AsyncIterableOption`](https://velocityzen.github.io/fp-ts-iterators/modules/AsyncIterableOption.ts.html) | Streams of `Option<A>`, and folds that stop at a `None`.                            |
+| [`AsyncGenerator`](https://velocityzen.github.io/fp-ts-iterators/modules/AsyncGenerator.ts.html)           | Combinators over `AsyncGenerator`.                                                  |
+| [`AsyncIterableReduce`](https://velocityzen.github.io/fp-ts-iterators/modules/AsyncIterableReduce.ts.html) | The reducer the folds are built on, for folds the modules don't offer.              |
+
 # How the iterables behave
 
 `AsyncIterable` values in this library are **pulled, not iterated**. Every
 `[Symbol.asyncIterator]()` call on one of them yields one element, taken from a
-cursor the iterable shares between calls. That is what lets the `*Par` and
-`*Limited` folds, and `flatMap`, pull several elements at once:
+cursor the iterable shares between calls. That is what lets the `*Par` folds
+and `flatMap` pull several elements at once:
 
 ```ts
 import { pipe } from "fp-ts/function";
 import { AsyncIterable as AI } from "fp-ts-iterators";
 
+const fetchText = (url: string) => () => fetch(url).then((res) => res.text());
+
 const pages = pipe(
   AI.fromIterable(urls),
-  AI.flatMapTask((url) => () => fetch(url).then((res) => res.text())),
+  AI.flatMapTask(fetchText),
   AI.toArrayPar(4), // up to 4 requests at a time
 );
 
@@ -64,21 +89,53 @@ for await (const line of AI.toAsyncGenerator(lines)) {
 }
 ```
 
-- **Parallel folds keep the source order only when asked.** By default
-  `toArrayPar(n)` and the other `*Par` folds take values as their pulls
-  finish, the cheapest way. With `toArrayPar(n, { keepOrder: true })` the
-  result is the same as `toArraySeq()` for a source read directly or through
-  one-to-one combinators such as `map` and `flatMapTask`, and the
-  `AsyncIterableEither` and `AsyncIterableOption` versions stop at the first
-  `Left` or `None` in that order. `foldMapPar(M, n, { keepOrder: true })`
-  combines in that order too, so it matches `foldMapSeq` for any monoid.
-  `flatMap` takes the same option, `flatMap(f, { keepOrder: true })`, to hand
-  its values out in source order under parallel pulls. `filter` and
-  `flatMapIterable` can hand out elements in a different order.
 - **Errors** from a source reject the fold with "This should never have
   happened", the original error as its `cause`. Wrap a source that can fail
   with `AsyncIterableEither.tryCatch` or `AsyncIterableOption.tryCatch` to get
   them as values.
+
+# Folds
+
+A pipeline runs when a fold pulls it. Each fold comes in two versions:
+
+- **`*Seq`** (`toArraySeq()`, `foldMapSeq(M)`) pulls one element at a time.
+- **`*Par`** (`toArrayPar(limit)`, `foldMapPar(M, limit)`) keeps up to `limit`
+  pulls in flight. `limit` is a positive integer; anything else throws a
+  `RangeError` when the fold is made. Up to 256 pulls start at once, and above
+  that each pull that brings a value starts up to two more, so a short source
+  is pulled at most about 256 plus twice its length times, whatever the limit.
+
+The `AsyncIterableEither` folds stop at the first `Left` and return it in a
+`TaskEither`. The `AsyncIterableOption` folds stop at the first `None` and
+return the values before it.
+
+**Parallel folds keep the source order only when asked.** By default
+`toArrayPar(n)` and the other `*Par` folds take values as their pulls finish,
+the cheapest way, and the `AsyncIterableEither` and `AsyncIterableOption`
+versions stop at the first `Left` or `None` to arrive. Pass
+`{ keepOrder: true }` to get the order of `*Seq`:
+
+```ts
+const inOrder = pipe(
+  AI.fromIterable(urls),
+  AI.flatMapTask(fetchText),
+  AI.toArrayPar(4, { keepOrder: true }), // in the order of toArraySeq()
+);
+```
+
+- With `keepOrder`, `toArrayPar` gives the same result as `toArraySeq()` for a
+  source read directly or through one-to-one combinators such as `map` and
+  `flatMapTask`, and stops at the first `Left` or `None` in that order.
+  `foldMapPar(M, n, { keepOrder: true })` combines in that order too, so it
+  matches `foldMapSeq` for any monoid.
+- `flatMap` takes the same option, `flatMap(f, { keepOrder: true })`, to hand
+  its values out in source order under parallel pulls. Without it, values from
+  neighbouring inner iterables can interleave.
+- `filter` and `flatMapIterable` can hand out elements in a different order
+  either way.
+- `mapWithIndex` and the other `*WithIndex` combinators number elements in the
+  order their pulls started: the source position for a source read directly or
+  through one-to-one combinators, whatever order the values arrive in.
 
 # Documentation
 
@@ -87,6 +144,7 @@ for await (const line of AI.toAsyncGenerator(lines)) {
 - [API reference](https://velocityzen.github.io/fp-ts-iterators/), generated
   from the source with `npm run docs` by
   [fp-ts-docs](https://github.com/velocityzen/fp-ts-docs)
+- [Upgrading from 0.6 to 1.0](https://github.com/velocityzen/fp-ts-iterators/blob/main/UPGRADING.md)
 - [fp-ts docs](https://gcanti.github.io/fp-ts)
 - [ecosystem](https://gcanti.github.io/fp-ts/ecosystem/)
 

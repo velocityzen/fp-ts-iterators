@@ -199,7 +199,7 @@ export const fromIterable: <A>(fa: Iterable<A>) => AsyncIterable<A> = (fa) =>
  * Use it for every async iterable that comes from outside the library.
  *
  * @category conversions
- * @since 0.7.0
+ * @since 1.0.0
  */
 export function fromAsyncIterable<A>(fa: AsyncIterable<A>): AsyncIterable<A> {
   return fromAsyncIterator(() => fa[Symbol.asyncIterator]());
@@ -225,7 +225,7 @@ export function fromAsyncGenerator<A>(
  * time, in order, and finishes when the source ends.
  *
  * @category conversions
- * @since 0.7.0
+ * @since 1.0.0
  */
 export async function* toAsyncGenerator<A>(
   fa: AsyncIterable<A>,
@@ -457,7 +457,7 @@ export const Applicative: Applicative1<URI> = {
  *   as their reads finish.
  *
  * @category model
- * @since 0.7.0
+ * @since 1.0.0
  */
 export interface OrderOptions {
   readonly keepOrder?: boolean;
@@ -1224,7 +1224,7 @@ export const uniq =
  * Under parallel pulls, "first" is the first to arrive.
  *
  * @category filtering
- * @since 0.7.0
+ * @since 1.0.0
  */
 export const uniqBy =
   <A>(key: (a: A) => unknown) =>
@@ -1400,7 +1400,7 @@ export function toIterablePar<A>(limit: number, options?: OrderOptions) {
 /**
  * Same as [`toIterablePar`](#toiterablepar).
  *
- * @deprecated Use [`toIterablePar`](#toiterablepar). Kept as an alias, to be removed in the next major version.
+ * @deprecated Use [`toIterablePar`](#toiterablepar). Kept as an alias, to be removed in 2.0.0.
  * @category folding
  * @since 1.0.0
  */
@@ -1441,7 +1441,7 @@ export function toArrayPar<A>(limit: number, options?: OrderOptions) {
 /**
  * Same as [`toArrayPar`](#toarraypar).
  *
- * @deprecated Use [`toArrayPar`](#toarraypar). Kept as an alias, to be removed in the next major version.
+ * @deprecated Use [`toArrayPar`](#toarraypar). Kept as an alias, to be removed in 2.0.0.
  * @category folding
  * @since 1.0.0
  */

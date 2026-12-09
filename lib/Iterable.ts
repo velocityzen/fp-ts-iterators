@@ -482,7 +482,7 @@ export const uniq =
  * value for primitives, by reference for objects), so this is linear.
  *
  * @category filtering
- * @since 0.7.0
+ * @since 1.0.0
  */
 export const uniqBy =
   <A>(key: (a: A) => unknown) =>

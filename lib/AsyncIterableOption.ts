@@ -3,7 +3,7 @@
  * export interface AsyncIterableOption<A> extends AsyncIterable<Option<A>> {}
  * ```
  *
- * `AsyncIterableOption<A>` represents an asynchronous stream that yields and optional values of type `A`.
+ * `AsyncIterableOption<A>` represents an asynchronous stream that yields optional values of type `A`.
  * If you want to represent an asynchronous stream that never fails, please see `AsyncIterable`.
  *
  * @since 1.0.0
@@ -907,7 +907,7 @@ export function toIterablePar<A>(limit: number, options?: AI.OrderOptions) {
 /**
  * Same as [`toIterablePar`](#toiterablepar).
  *
- * @deprecated Use [`toIterablePar`](#toiterablepar). Kept as an alias, to be removed in the next major version.
+ * @deprecated Use [`toIterablePar`](#toiterablepar). Kept as an alias, to be removed in 2.0.0.
  * @category folding
  * @since 1.0.0
  */
@@ -956,7 +956,7 @@ export function toArrayPar<A>(
 /**
  * Same as [`toArrayPar`](#toarraypar).
  *
- * @deprecated Use [`toArrayPar`](#toarraypar). Kept as an alias, to be removed in the next major version.
+ * @deprecated Use [`toArrayPar`](#toarraypar). Kept as an alias, to be removed in 2.0.0.
  * @category folding
  * @since 1.0.0
  */
