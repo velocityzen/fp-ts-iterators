@@ -217,35 +217,93 @@ export function collect<A>(
   return keepOrder ? collectLimited(limit, until) : collectAsRead(limit, until);
 }
 
+/** @internal */
+export interface Reduced<A, B> {
+  /** the values before `stop`, reduced */
+  b: B;
+  /** the first value, in the order they were reduced, that failed `until` */
+  stop: O.Option<A>;
+}
+
 /**
- * Reduces every value, pulling up to `limit` at a time, with `f` seeing them
- * in the order their pulls started: a value that finishes ahead of an earlier
- * one waits for it.
+ * Reduces values as their pulls finish, and stops at the first value to
+ * arrive that fails `until`; values from pulls still in flight then are
+ * dropped. The index `f` gets is the order the value's pull started in.
  *
  * @internal
  */
-export function reduceInOrderLimited<A, B>(
+export function reduceUntilAsRead<A, B>(
   limit: number,
+  until: (a: A) => boolean,
   b: LazyArg<B>,
   f: (i: number, b: B, a: A) => B,
-): (iterable: AsyncIterable<A>) => T.Task<B> {
+): (iterable: AsyncIterable<A>) => T.Task<Reduced<A, B>> {
+  return reduceUntilWithIndexLimitedLazy<A, Reduced<A, B>>(
+    limit,
+    until,
+    () => ({ b: b(), stop: O.none }),
+    (i, reduced, a) => {
+      if (O.isNone(reduced.stop)) {
+        if (until(a)) {
+          reduced.b = f(i, reduced.b, a);
+        } else {
+          reduced.stop = O.some(a);
+        }
+      }
+      return reduced;
+    },
+  );
+}
+
+/**
+ * Reduces values, pulling up to `limit` at a time, with `f` seeing them in
+ * the order their pulls started: a value that finishes ahead of an earlier
+ * one waits for it. Stops at the first value in that order that fails
+ * `until`.
+ *
+ * Pulls start in index order, so by the time every pull has settled, every
+ * value before the stopping one has arrived: with any `limit` the result is
+ * the same as with `limit = 1`.
+ *
+ * @internal
+ */
+export function reduceUntilInOrder<A, B>(
+  limit: number,
+  until: (a: A) => boolean,
+  b: LazyArg<B>,
+  f: (i: number, b: B, a: A) => B,
+): (iterable: AsyncIterable<A>) => T.Task<Reduced<A, B>> {
   interface InOrder {
-    b: B;
+    reduced: Reduced<A, B>;
     // the next pull's index to reduce, and values that finished ahead of it
     next: number;
     ahead: Map<number, A>;
   }
 
+  function due(state: InOrder, i: number, a: A) {
+    if (O.isSome(state.reduced.stop)) {
+      return;
+    }
+    if (until(a)) {
+      state.reduced.b = f(i, state.reduced.b, a);
+    } else {
+      state.reduced.stop = O.some(a);
+    }
+  }
+
   const reduce = reduceUntilWithIndexLimitedLazy<A, InOrder>(
     limit,
-    () => true,
-    () => ({ b: b(), next: 0, ahead: new Map() }),
+    until,
+    () => ({ reduced: { b: b(), stop: O.none }, next: 0, ahead: new Map() }),
     (i, state, a) => {
+      if (O.isSome(state.reduced.stop)) {
+        return state;
+      }
       state.ahead.set(i, a);
       while (state.ahead.has(state.next)) {
-        const due = state.ahead.get(state.next) as A;
+        const value = state.ahead.get(state.next) as A;
         state.ahead.delete(state.next);
-        state.b = f(state.next, state.b, due);
+        due(state, state.next, value);
         state.next++;
       }
       return state;
@@ -261,9 +319,46 @@ export function reduceInOrderLimited<A, B>(
       [...state.ahead.entries()]
         .sort(([i], [j]) => i - j)
         .forEach(([i, a]) => {
-          state.b = f(i, state.b, a);
+          due(state, i, a);
         });
-      return state.b;
+      return state.reduced;
     };
+  };
+}
+
+/**
+ * `reduceUntilInOrder` when `keepOrder`, otherwise `reduceUntilAsRead`.
+ *
+ * @internal
+ */
+export function reduceUntil<A, B>(
+  limit: number,
+  until: (a: A) => boolean,
+  b: LazyArg<B>,
+  f: (i: number, b: B, a: A) => B,
+  keepOrder = false,
+): (iterable: AsyncIterable<A>) => T.Task<Reduced<A, B>> {
+  return keepOrder
+    ? reduceUntilInOrder(limit, until, b, f)
+    : reduceUntilAsRead(limit, until, b, f);
+}
+
+/**
+ * Reduces every value, pulling up to `limit` at a time, with `f` seeing them
+ * in the order their pulls started: a value that finishes ahead of an earlier
+ * one waits for it.
+ *
+ * @internal
+ */
+export function reduceInOrderLimited<A, B>(
+  limit: number,
+  b: LazyArg<B>,
+  f: (i: number, b: B, a: A) => B,
+): (iterable: AsyncIterable<A>) => T.Task<B> {
+  const reduce = reduceUntilInOrder<A, B>(limit, () => true, b, f);
+
+  return (iterable) => {
+    const run = reduce(iterable);
+    return () => run().then(({ b }) => b);
   };
 }

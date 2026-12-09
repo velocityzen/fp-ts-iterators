@@ -3,6 +3,7 @@ import * as E from "fp-ts/Either";
 import { identity, pipe } from "fp-ts/function";
 import * as N from "fp-ts/number";
 import * as O from "fp-ts/Option";
+import * as S from "fp-ts/string";
 import * as T from "fp-ts/Task";
 import * as TE from "fp-ts/TaskEither";
 import * as TO from "fp-ts/TaskOption";
@@ -586,28 +587,40 @@ describe("AsyncIterableOptions", () => {
     expect(ref).toStrictEqual([3]);
   });
 
-  test("compact", () => {
-    const test = pipe(
-      AIO.fromIterable([O.some(1), O.none, O.some(3)]),
+  test("compact drops Some(None) and keeps None", async () => {
+    const values = await pipe(
+      AI.fromIterable([
+        O.some(O.some(1)),
+        O.some(O.none),
+        O.none,
+        O.some(O.some(3)),
+      ]),
       AIO.compact,
       AI.toArraySeq(),
-      T.map((value) => {
-        expect(value).toStrictEqual([O.some(1), O.none, O.some(3)]);
-      }),
-    );
+    )();
 
-    return test();
+    expect(values).toStrictEqual([O.some(1), O.none, O.some(3)]);
   });
 
-  test("filter", async () => {
+  test("filter drops the Somes that fail and keeps None", async () => {
     const g = (n: number) => n % 2 === 1;
     const values = await pipe(
-      AIO.fromIterable([1, 2, 3]),
+      AI.fromIterable([O.some(1), O.some(2), O.none, O.some(3)]),
       AIO.filter(g),
       AI.toArraySeq(),
     )();
 
     expect(values).toStrictEqual([O.some(1), O.none, O.some(3)]);
+  });
+
+  test("filter then toArraySeq goes past a dropped value", async () => {
+    const values = await pipe(
+      AIO.fromIterable([1, 2, 3, 4]),
+      AIO.filter((n: number) => n % 2 === 0),
+      AIO.toArraySeq(),
+    )();
+
+    expect(values).toStrictEqual([2, 4]);
   });
 });
 
@@ -671,5 +684,215 @@ describe("tap variants (MM-1126)", () => {
         AI.toArraySeq(),
       )(),
     ).toStrictEqual([O.some(1), O.some(2), O.none]);
+  });
+});
+
+describe("AsyncIterableOption consistency additions", () => {
+  const stream = <A>(items: ReadonlyArray<O.Option<A>>) =>
+    AI.fromIterable(items);
+
+  test("mapWithIndex counts Nones in the index", async () => {
+    const values = await pipe(
+      stream([O.some("a"), O.none, O.some("c")]),
+      AIO.mapWithIndex((i, s: string) => `${String(i)}${s}`),
+      AI.toArraySeq(),
+    )();
+
+    expect(values).toStrictEqual([O.some("0a"), O.none, O.some("2c")]);
+  });
+
+  test("FunctorWithIndex maps with the index", async () => {
+    const values = await pipe(
+      AIO.FunctorWithIndex.mapWithIndex(
+        stream([O.some(1), O.some(2)]),
+        (i, n) => i + n,
+      ),
+      AIO.toArraySeq(),
+    )();
+
+    expect(values).toStrictEqual([1, 3]);
+  });
+
+  test("flatMapWithIndex passes the position and keeps Nones", async () => {
+    const values = await pipe(
+      stream([O.some("a"), O.none, O.some("c")]),
+      AIO.flatMapWithIndex((i, s: string) =>
+        i === 2 ? AIO.none() : AIO.someIterable([s, s]),
+      ),
+      AI.toArraySeq(),
+    )();
+
+    expect(values).toStrictEqual([O.some("a"), O.some("a"), O.none, O.none]);
+  });
+
+  test("flatMapTaskWithIndex passes the position and keeps Nones", async () => {
+    const values = await pipe(
+      stream([O.some("a"), O.none, O.some("c")]),
+      AIO.flatMapTaskWithIndex((i, s: string) => T.of(`${String(i)}${s}`)),
+      AI.toArraySeq(),
+    )();
+
+    expect(values).toStrictEqual([O.some("0a"), O.none, O.some("2c")]);
+  });
+
+  test("filterWithIndex drops the Somes that fail and counts Nones", async () => {
+    const values = await pipe(
+      stream([O.some(10), O.none, O.some(20), O.some(30)]),
+      AIO.filterWithIndex((i, n: number) => i !== 2 && n > 0),
+      AI.toArraySeq(),
+    )();
+
+    expect(values).toStrictEqual([O.some(10), O.none, O.some(30)]);
+  });
+
+  test("filterTask and filterTaskWithIndex keep Nones", async () => {
+    const source = () => stream([O.some(1), O.none, O.some(2), O.some(3)]);
+
+    expect(
+      await pipe(
+        source(),
+        AIO.filterTask((n: number) => T.of(n !== 2)),
+        AI.toArraySeq(),
+      )(),
+    ).toStrictEqual([O.some(1), O.none, O.some(3)]);
+    expect(
+      await pipe(
+        source(),
+        AIO.filterTaskWithIndex((i, n: number) => T.of(i + n !== 4)),
+        AI.toArraySeq(),
+      )(),
+    ).toStrictEqual([O.some(1), O.none, O.some(3)]);
+  });
+
+  test("filterMap drops the Somes f gives None for", async () => {
+    const values = await pipe(
+      stream([O.some(1), O.none, O.some(2)]),
+      AIO.filterMap((n: number) => (n > 1 ? O.some(n * 10) : O.none)),
+      AI.toArraySeq(),
+    )();
+
+    expect(values).toStrictEqual([O.none, O.some(20)]);
+  });
+
+  test("filterMapWithIndex, filterMapTask and filterMapTaskWithIndex keep Nones", async () => {
+    const source = () => stream([O.some(1), O.none, O.some(2), O.some(3)]);
+    const f = (i: number, n: number) =>
+      i === 2 ? O.none : O.some(`${String(i)}:${String(n)}`);
+
+    expect(
+      await pipe(source(), AIO.filterMapWithIndex(f), AI.toArraySeq())(),
+    ).toStrictEqual([O.some("0:1"), O.none, O.some("3:3")]);
+    expect(
+      await pipe(
+        source(),
+        AIO.filterMapTaskWithIndex((i, n: number) => T.of(f(i, n))),
+        AI.toArraySeq(),
+      )(),
+    ).toStrictEqual([O.some("0:1"), O.none, O.some("3:3")]);
+    expect(
+      await pipe(
+        source(),
+        AIO.filterMapTask((n: number) =>
+          T.of(n === 2 ? O.none : O.some(n * 10)),
+        ),
+        AI.toArraySeq(),
+      )(),
+    ).toStrictEqual([O.some(10), O.none, O.some(30)]);
+  });
+
+  test("fromNullableK turns null and undefined into None", async () => {
+    const f = AIO.fromNullableK((n: number) =>
+      n > 1 ? n : n === 1 ? null : undefined,
+    );
+
+    expect(await AI.toArraySeq()(f(2))()).toStrictEqual([O.some(2)]);
+    expect(await AI.toArraySeq()(f(1))()).toStrictEqual([O.none]);
+    expect(await AI.toArraySeq()(f(0))()).toStrictEqual([O.none]);
+  });
+
+  test("reduceSeq reduces the Somes before the first None", async () => {
+    let pulls = 0;
+    const items = [O.some(1), O.some(2), O.none, O.some(3)];
+    const source: AsyncIterable<O.Option<number>> = {
+      async *[Symbol.asyncIterator]() {
+        const i = pulls++;
+        if (i < items.length) {
+          yield items[i];
+        }
+      },
+    };
+
+    expect(
+      await pipe(
+        source,
+        AIO.reduceSeq(0, (b, n: number) => b + n),
+      )(),
+    ).toBe(3);
+    expect(pulls).toBe(3);
+  });
+
+  test("reduceWithIndexSeq passes the position", async () => {
+    expect(
+      await pipe(
+        stream([O.some("a"), O.some("b")]),
+        AIO.reduceWithIndexSeq("", (i, b, s: string) => `${b}${String(i)}${s}`),
+      )(),
+    ).toBe("0a1b");
+  });
+
+  test("foldMapPar with keepOrder combines in order up to the first None", async () => {
+    const later = (items: ReadonlyArray<O.Option<string>>) =>
+      pipe(
+        AI.fromIterable(items.map((a, i) => [i, a] as const)),
+        AI.flatMapTask(([i, a]) => T.delay((items.length - i) * 10)(T.of(a))),
+      );
+
+    expect(
+      await pipe(
+        later([O.some("a"), O.some("b"), O.none, O.some("d")]),
+        AIO.foldMapPar(S.Monoid, 4, { keepOrder: true })((s: string) => s),
+      )(),
+    ).toBe("ab");
+    // by default the fold stops at the first None to arrive
+    expect(
+      await pipe(
+        later([O.some("a"), O.some("b"), O.none, O.some("d")]),
+        AIO.foldMapPar(S.Monoid, 4)((s: string) => s),
+      )(),
+    ).toBe("d");
+  });
+
+  test("foldMapSeq, foldMapWithIndexSeq and reducePar", async () => {
+    const source = () => stream([O.some("a"), O.some("b")]);
+
+    expect(
+      await pipe(
+        source(),
+        AIO.foldMapSeq(S.Monoid)((s: string) => s),
+      )(),
+    ).toBe("ab");
+    expect(
+      await pipe(
+        source(),
+        AIO.foldMapWithIndexSeq(S.Monoid)((i, s: string) => `${String(i)}${s}`),
+      )(),
+    ).toBe("0a1b");
+    expect(
+      await pipe(
+        source(),
+        AIO.reducePar("", (b, s: string) => b + s, 2, { keepOrder: true }),
+      )(),
+    ).toBe("ab");
+    expect(
+      await pipe(
+        source(),
+        AIO.reduceWithIndexPar(
+          "",
+          (i, b, s: string) => `${b}${String(i)}${s}`,
+          2,
+          { keepOrder: true },
+        ),
+      )(),
+    ).toBe("0a1b");
   });
 });

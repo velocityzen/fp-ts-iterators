@@ -592,3 +592,227 @@ describe("AsyncIterableOption stops at the first None", () => {
       }
     }));
 });
+
+// MM-1189: the indexed flatMap and the reduce folds.
+
+describe("AsyncIterable flatMapWithIndex and reduce folds", () => {
+  test("flatMapWithIndex passes each element's source position", () =>
+    hegel.testAsync(async (tc) => {
+      const xs = tc.draw(values, "xs");
+      const g = drawExpansion(tc);
+      const inner = drawSourceKind(tc, "inner source");
+      const waits = delaysFor(tc, xs.length);
+      const limit = tc.draw(limitsFor(xs.length), "limit");
+      const keepOrder = tc.draw(gs.booleans(), "flatMap keepOrder");
+      const source = drawSource(tc, xs);
+      const expand = (i: number, a: number) => g(a).map((b) => b + i * 1000);
+
+      const out = await withDeadline(
+        pipe(
+          source,
+          AI.flatMapWithIndex(
+            (i, a: number) => {
+              const items = expand(i, a);
+              return sourceOf(
+                inner,
+                items,
+                Array.from({ length: items.length + 1 }, () => waits[i]),
+              );
+            },
+            { keepOrder },
+          ),
+          AI.toArrayPar(limit),
+        )(),
+      );
+
+      const expected = xs.flatMap((a, i) => expand(i, a));
+      if (keepOrder) {
+        expect(out).toStrictEqual(expected);
+      } else {
+        expect(bagOf(out)).toStrictEqual(bagOf(expected));
+      }
+    }));
+
+  // reduceWithIndexPar reduces every element once, with the index its pull
+  // started in; with keepOrder it reduces in that order, which for a source
+  // read directly is source order: reduceWithIndexSeq's result.
+  test("reduceWithIndexPar reduces each element once, in order when asked", () =>
+    hegel.testAsync(async (tc) => {
+      const xs = tc.draw(values, "xs");
+      const f = drawFunction(tc);
+      const limit = tc.draw(limitsFor(xs.length), "limit");
+      const { keepOrder, view } = drawOrder(tc);
+      const taskDelays = delaysFor(tc, xs.length);
+      const pairs = (
+        b: Array<readonly [number, number]>,
+        i: number,
+        a: number,
+      ) => [...b, [i, f(a)] as const];
+
+      const out = await withDeadline(
+        pipe(
+          drawSource(tc, xs),
+          AI.mapWithIndex((i, n: number) => [i, n] as const),
+          AI.flatMapTask(([i, n]) => async () => {
+            await hops(taskDelays[i] ?? 0);
+            return n;
+          }),
+          AI.reduceWithIndexPar(
+            [] as Array<readonly [number, number]>,
+            (i, b, a: number) => pairs(b, i, a),
+            limit,
+            { keepOrder },
+          ),
+        )(),
+      );
+
+      const expected = xs.map((a, i) => [i, f(a)] as const);
+      expect(view(out)).toStrictEqual(view(expected));
+      expect(
+        await withDeadline(
+          pipe(
+            drawSource(tc, xs, "seq source"),
+            AI.reduceWithIndexSeq(
+              [] as Array<readonly [number, number]>,
+              (i, b, a: number) => pairs(b, i, a),
+            ),
+          )(),
+        ),
+      ).toStrictEqual(expected);
+    }));
+});
+
+describe("AsyncIterableEither folds stop at the first Left", () => {
+  const draw = (tc: hegel.TestCase) => {
+    const xs = tc.draw(values, "xs");
+    const lefts = tc.draw(
+      gs.arrays(gs.booleans(), { minSize: xs.length, maxSize: xs.length }),
+      "lefts",
+    );
+    const items = xs.map((n, i): E.Either<string, number> =>
+      lefts[i] ? E.left(`e${String(i)}`) : E.right(n),
+    );
+    return { xs, items };
+  };
+
+  test("foldMapSeq and foldMapPar with keepOrder give the first Left, or every Right in order", () =>
+    hegel.testAsync(async (tc) => {
+      const { xs, items } = draw(tc);
+      const f = drawFunction(tc);
+      const limit = tc.draw(limitsFor(xs.length), "limit");
+      const expected = pipe(
+        items.find(E.isLeft) ?? E.right(xs),
+        E.map((ys) => ys.map(f)),
+      );
+
+      expect(
+        await withDeadline(
+          pipe(
+            drawSource(tc, items),
+            AIE.foldMapSeq(InOrder)((n: number) => [f(n)]),
+          )(),
+        ),
+      ).toStrictEqual(expected);
+      expect(
+        await withDeadline(
+          pipe(
+            drawSource(tc, items, "par source"),
+            AIE.foldMapPar(InOrder, limit, { keepOrder: true })((n: number) => [
+              f(n),
+            ]),
+          )(),
+        ),
+      ).toStrictEqual(expected);
+    }));
+
+  test("reducePar by default gives one of the Lefts, or every Right", () =>
+    hegel.testAsync(async (tc) => {
+      const { xs, items } = draw(tc);
+      const limit = tc.draw(limitsFor(xs.length), "limit");
+
+      const out = await withDeadline(
+        pipe(
+          drawSource(tc, items),
+          AIE.reducePar(
+            [] as Array<number>,
+            (b, n: number) => [...b, n],
+            limit,
+          ),
+        )(),
+      );
+
+      if (items.some(E.isLeft)) {
+        expect(items.filter(E.isLeft)).toContainEqual(out);
+      } else {
+        expect(pipe(out, E.map(bagOf))).toStrictEqual(E.right(bagOf(xs)));
+      }
+    }));
+});
+
+describe("AsyncIterableOption folds stop at the first None", () => {
+  const draw = (tc: hegel.TestCase) => {
+    const xs = tc.draw(values, "xs");
+    const nones = tc.draw(
+      gs.arrays(gs.booleans(), { minSize: xs.length, maxSize: xs.length }),
+      "nones",
+    );
+    const items = xs.map((n, i) => (nones[i] ? O.none : O.some(n)));
+    return { xs, nones, items };
+  };
+
+  test("foldMapSeq and foldMapPar with keepOrder combine the Somes before the first None, in order", () =>
+    hegel.testAsync(async (tc) => {
+      const { xs, items } = draw(tc);
+      const f = drawFunction(tc);
+      const limit = tc.draw(limitsFor(xs.length), "limit");
+      const end = items.findIndex(O.isNone);
+      const expected = xs.slice(0, end === -1 ? xs.length : end).map(f);
+
+      expect(
+        await withDeadline(
+          pipe(
+            drawSource(tc, items),
+            AIO.foldMapSeq(InOrder)((n: number) => [f(n)]),
+          )(),
+        ),
+      ).toStrictEqual(expected);
+      expect(
+        await withDeadline(
+          pipe(
+            drawSource(tc, items, "par source"),
+            AIO.foldMapPar(InOrder, limit, { keepOrder: true })((n: number) => [
+              f(n),
+            ]),
+          )(),
+        ),
+      ).toStrictEqual(expected);
+    }));
+
+  test("reducePar by default reduces Somes that arrived before a None", () =>
+    hegel.testAsync(async (tc) => {
+      const { xs, nones, items } = draw(tc);
+      const limit = tc.draw(limitsFor(xs.length), "limit");
+
+      const out = await withDeadline(
+        pipe(
+          drawSource(tc, items),
+          AIO.reducePar(
+            [] as Array<number>,
+            (b, n: number) => [...b, n],
+            limit,
+          ),
+        )(),
+      );
+
+      if (items.some(O.isNone)) {
+        expect(
+          isSubBag(
+            out,
+            xs.filter((_, i) => !nones[i]),
+          ),
+        ).toBe(true);
+      } else {
+        expect(bagOf(out)).toStrictEqual(bagOf(xs));
+      }
+    }));
+});

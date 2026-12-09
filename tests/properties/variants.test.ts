@@ -44,7 +44,8 @@ const canonical = (xs: ReadonlyArray<unknown>) =>
 interface Variant {
   apply: (fa: AsyncIterable<number>) => AsyncIterable<number>;
   model: (xs: Array<number>) => Array<number>;
-  // gives one output per input, so a parallel fold keeps the source order
+  // gives one output per input, so a parallel fold with keepOrder keeps the
+  // source order
   oneToOne: boolean;
 }
 
@@ -106,6 +107,18 @@ const variants = (
   tapTask: {
     apply: AI.tapTask((a: number) => later(a, f(a))),
     model: identity,
+    oneToOne: true,
+  },
+  flatMapWithIndex: {
+    apply: AI.flatMapWithIndex((i, a: number) =>
+      AI.fromIterable(p(a + i) ? [f(a) + i * 100, a] : []),
+    ),
+    model: (xs) => xs.flatMap((a, i) => (p(a + i) ? [f(a) + i * 100, a] : [])),
+    oneToOne: false,
+  },
+  flatMapIO: {
+    apply: AI.flatMapIO((a: number) => () => f(a)),
+    model: (xs) => xs.map(f),
     oneToOne: true,
   },
   transformTask: {
@@ -323,47 +336,157 @@ const eitherVariants = (
       model: identity,
       oneToOne: true,
     },
+    mapWithIndex: {
+      apply: AIE.mapWithIndex((i, a: number) => f(a) + i * 100),
+      model: (xs) =>
+        xs.map((x, i) =>
+          pipe(
+            x,
+            E.map((a) => f(a) + i * 100),
+          ),
+        ),
+      oneToOne: true,
+    },
+    flatMapTaskWithIndex: {
+      apply: AIE.flatMapTaskWithIndex((i, a: number) =>
+        later(a, f(a) + i * 100),
+      ),
+      model: (xs) =>
+        xs.map((x, i) =>
+          pipe(
+            x,
+            E.map((a) => f(a) + i * 100),
+          ),
+        ),
+      oneToOne: true,
+    },
+    flatMapWithIndex: {
+      apply: AIE.flatMapWithIndex((i, a: number) =>
+        keep(i, a)
+          ? AIE.rightIterable<string, number>([f(a), a])
+          : AIE.left<string, number>(`flat ${String(i)}`),
+      ),
+      model: (xs) =>
+        xs.flatMap((x, i): Array<E.Either<string, number>> => {
+          if (E.isLeft(x)) {
+            return [x];
+          }
+          return keep(i, x.right)
+            ? [E.right(f(x.right)), E.right(x.right)]
+            : [E.left(`flat ${String(i)}`)];
+        }),
+      oneToOne: false,
+    },
   };
 };
 
 const optionVariants = (
   f: (n: number) => number,
   p: (n: number) => boolean,
-): Record<string, Lifted<O.Option<number>>> => ({
-  flatMapTask: {
-    apply: AIO.flatMapTask((a: number) => later(a, f(a))),
-    model: (xs) => xs.map(O.map(f)),
-    oneToOne: true,
-  },
-  flatMapTaskOption: {
-    apply: AIO.flatMapTaskOption((a: number) =>
-      later(a, p(a) ? O.some(f(a)) : O.none),
-    ),
-    model: (xs) => xs.map(O.flatMap((a) => (p(a) ? O.some(f(a)) : O.none))),
-    oneToOne: true,
-  },
-  flatMapTaskEither: {
-    apply: AIO.flatMapTaskEither((a: number) =>
-      later(a, p(a) ? E.right(f(a)) : E.left("no")),
-    ),
-    model: (xs) => xs.map(O.flatMap((a) => (p(a) ? O.some(f(a)) : O.none))),
-    oneToOne: true,
-  },
-  tapTaskOption: {
-    apply: AIO.tapTaskOption((a: number) =>
-      later(a, p(a) ? O.some(f(a)) : O.none),
-    ),
-    model: (xs) => xs.map(O.flatMap((a) => (p(a) ? O.some(a) : O.none))),
-    oneToOne: true,
-  },
-  tapTaskEither: {
-    apply: AIO.tapTaskEither((a: number) =>
-      later(a, p(a) ? E.right(f(a)) : E.left("no")),
-    ),
-    model: (xs) => xs.map(O.flatMap((a) => (p(a) ? O.some(a) : O.none))),
-    oneToOne: true,
-  },
-});
+): Record<string, Lifted<O.Option<number>>> => {
+  const keep = (i: number, a: number) => p(a + i);
+  const filtered = (xs: Array<O.Option<number>>) =>
+    xs.filter((x, i) => O.isNone(x) || keep(i, x.value));
+  const filterMapped = (xs: Array<O.Option<number>>) =>
+    xs.flatMap((x, i): Array<O.Option<number>> => {
+      if (O.isNone(x)) {
+        return [x];
+      }
+      return keep(i, x.value) ? [O.some(f(x.value))] : [];
+    });
+  const indexed = (xs: Array<O.Option<number>>) =>
+    xs.map((x, i) =>
+      pipe(
+        x,
+        O.map((a) => f(a) + i * 100),
+      ),
+    );
+
+  return {
+    filterWithIndex: {
+      apply: AIO.filterWithIndex(keep),
+      model: filtered,
+      oneToOne: false,
+    },
+    filterTaskWithIndex: {
+      apply: AIO.filterTaskWithIndex((i, a: number) => later(a, keep(i, a))),
+      model: filtered,
+      oneToOne: false,
+    },
+    filterMapWithIndex: {
+      apply: AIO.filterMapWithIndex((i, a: number) =>
+        keep(i, a) ? O.some(f(a)) : O.none,
+      ),
+      model: filterMapped,
+      oneToOne: false,
+    },
+    filterMapTaskWithIndex: {
+      apply: AIO.filterMapTaskWithIndex((i, a: number) =>
+        later(a, keep(i, a) ? O.some(f(a)) : O.none),
+      ),
+      model: filterMapped,
+      oneToOne: false,
+    },
+    mapWithIndex: {
+      apply: AIO.mapWithIndex((i, a: number) => f(a) + i * 100),
+      model: indexed,
+      oneToOne: true,
+    },
+    flatMapTaskWithIndex: {
+      apply: AIO.flatMapTaskWithIndex((i, a: number) =>
+        later(a, f(a) + i * 100),
+      ),
+      model: indexed,
+      oneToOne: true,
+    },
+    flatMapWithIndex: {
+      apply: AIO.flatMapWithIndex((i, a: number) =>
+        keep(i, a) ? AIO.someIterable([f(a), a]) : AIO.none(),
+      ),
+      model: (xs) =>
+        xs.flatMap((x, i): Array<O.Option<number>> => {
+          if (O.isNone(x)) {
+            return [x];
+          }
+          return keep(i, x.value) ? [O.some(f(x.value)), x] : [O.none];
+        }),
+      oneToOne: false,
+    },
+    flatMapTask: {
+      apply: AIO.flatMapTask((a: number) => later(a, f(a))),
+      model: (xs) => xs.map(O.map(f)),
+      oneToOne: true,
+    },
+    flatMapTaskOption: {
+      apply: AIO.flatMapTaskOption((a: number) =>
+        later(a, p(a) ? O.some(f(a)) : O.none),
+      ),
+      model: (xs) => xs.map(O.flatMap((a) => (p(a) ? O.some(f(a)) : O.none))),
+      oneToOne: true,
+    },
+    flatMapTaskEither: {
+      apply: AIO.flatMapTaskEither((a: number) =>
+        later(a, p(a) ? E.right(f(a)) : E.left("no")),
+      ),
+      model: (xs) => xs.map(O.flatMap((a) => (p(a) ? O.some(f(a)) : O.none))),
+      oneToOne: true,
+    },
+    tapTaskOption: {
+      apply: AIO.tapTaskOption((a: number) =>
+        later(a, p(a) ? O.some(f(a)) : O.none),
+      ),
+      model: (xs) => xs.map(O.flatMap((a) => (p(a) ? O.some(a) : O.none))),
+      oneToOne: true,
+    },
+    tapTaskEither: {
+      apply: AIO.tapTaskEither((a: number) =>
+        later(a, p(a) ? E.right(f(a)) : E.left("no")),
+      ),
+      model: (xs) => xs.map(O.flatMap((a) => (p(a) ? O.some(a) : O.none))),
+      oneToOne: true,
+    },
+  };
+};
 
 function liftedProperties<F>(
   label: string,

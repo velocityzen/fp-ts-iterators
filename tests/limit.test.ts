@@ -28,6 +28,25 @@ const folders: Array<[string, (limit: number) => unknown]> = [
         AI.foldMapPar(N.MonoidSum, limit)((a: number) => a),
       ),
   ],
+  ["AI.reducePar", (limit) => AI.reducePar(0, (b: number) => b, limit)],
+  [
+    "AI.reduceWithIndexPar",
+    (limit) => AI.reduceWithIndexPar(0, (_, b: number) => b, limit),
+  ],
+  [
+    "AI.foldMapWithIndexPar",
+    (limit) => AI.foldMapWithIndexPar(N.MonoidSum, limit)((_, a: number) => a),
+  ],
+  ["AIE.reducePar", (limit) => AIE.reducePar(0, (b: number) => b, limit)],
+  [
+    "AIE.foldMapPar",
+    (limit) => AIE.foldMapPar(N.MonoidSum, limit)((a: number) => a),
+  ],
+  ["AIO.reducePar", (limit) => AIO.reducePar(0, (b: number) => b, limit)],
+  [
+    "AIO.foldMapPar",
+    (limit) => AIO.foldMapPar(N.MonoidSum, limit)((a: number) => a),
+  ],
   [
     "reduceUntilWithIndexLimited",
     (limit) =>

@@ -305,3 +305,35 @@ describe("uniqBy (MM-1108)", () => {
     ).toStrictEqual([7]);
   });
 });
+
+describe("Iterable conversions and indexed sequencing", () => {
+  test("fromOption gives the Some value, or nothing", () => {
+    expect(pipe(O.some(1), I.fromOption, I.toArray)).toStrictEqual([1]);
+    expect(pipe(O.none, I.fromOption, I.toArray)).toStrictEqual([]);
+  });
+
+  test("fromEither gives the Right value, or nothing", () => {
+    expect(pipe(E.right(1), I.fromEither, I.toArray)).toStrictEqual([1]);
+    expect(pipe(E.left("e"), I.fromEither, I.toArray)).toStrictEqual([]);
+  });
+
+  test("flatMapWithIndex passes the element's position", () => {
+    const values = pipe(
+      ["a", "b", "c"],
+      I.flatMapWithIndex((i, s: string) => I.fromReadonlyArray([i, s])),
+      I.toArray,
+    );
+
+    expect(values).toStrictEqual([0, "a", 1, "b", 2, "c"]);
+  });
+
+  test("flatMapWithIndex starts each iteration at index 0", () => {
+    const pairs = pipe(
+      ["a", "b"],
+      I.flatMapWithIndex((i, s: string) => I.of(`${String(i)}${s}`)),
+    );
+
+    expect(I.toArray(pairs)).toStrictEqual(["0a", "1b"]);
+    expect(I.toArray(pairs)).toStrictEqual(["0a", "1b"]);
+  });
+});

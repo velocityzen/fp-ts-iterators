@@ -15,6 +15,7 @@ import {
   apS as apS_,
   apSecond as apSecond_,
 } from "fp-ts/lib/Apply.js";
+import { Bifunctor2 } from "fp-ts/lib/Bifunctor.js";
 import * as chainable from "fp-ts/lib/Chain.js";
 import * as E from "fp-ts/lib/Either.js";
 import { Either } from "fp-ts/lib/Either.js";
@@ -38,11 +39,13 @@ import {
   flap as flap_,
   let as let_,
 } from "fp-ts/lib/Functor.js";
+import { FunctorWithIndex2 } from "fp-ts/lib/FunctorWithIndex.js";
 import { IO } from "fp-ts/lib/IO.js";
 import { IOEither } from "fp-ts/lib/IOEither.js";
 import { Monad2 } from "fp-ts/lib/Monad.js";
 import { MonadIO2 } from "fp-ts/lib/MonadIO.js";
 import { MonadThrow2 } from "fp-ts/lib/MonadThrow.js";
+import { Monoid } from "fp-ts/lib/Monoid.js";
 import * as O from "fp-ts/lib/Option.js";
 import { Pointed2 } from "fp-ts/lib/Pointed.js";
 import { Predicate } from "fp-ts/lib/Predicate.js";
@@ -54,7 +57,7 @@ import { LazyArg, flow, identity, pipe } from "fp-ts/lib/function.js";
 import { MonadTask2 } from "fp-ts/lib/MonadTask.js";
 import * as AI from "./AsyncIterable.js";
 import { AsyncIterableOption } from "./AsyncIterableOption.js";
-import { collect } from "./internalReduce.js";
+import { collect, reduceUntil } from "./internalReduce.js";
 import * as I from "./Iterable.js";
 import { asUnit as asUnit_, as as as_, dual, tap as tap_ } from "./internal.js";
 
@@ -228,6 +231,17 @@ export const fromTaskOption =
     AI.fromTask(pipe(fa, T.map(E.fromOption(onNone))));
 
 /**
+ * @category lifting
+ * @since 1.0.0
+ */
+export const fromTaskOptionK =
+  <E>(onNone: LazyArg<E>) =>
+  <A extends ReadonlyArray<unknown>, B>(
+    f: (...a: A) => TO.TaskOption<B>,
+  ): ((...a: A) => AsyncIterableEither<E, B>) =>
+    flow(f, fromTaskOption<E, B>(onNone));
+
+/**
  * @category conversions
  * @since 1.0.0
  */
@@ -261,6 +275,14 @@ export const fromEither: <E, A>(fa: Either<E, A>) => AsyncIterableEither<E, A> =
 export const fromIOEither: <E, A>(
   fa: IOEither<E, A>,
 ) => AsyncIterableEither<E, A> = AI.fromIO;
+
+/**
+ * @category lifting
+ * @since 1.0.0
+ */
+export const fromIOEitherK = <E, A extends ReadonlyArray<unknown>, B>(
+  f: (...a: A) => IOEither<E, B>,
+): ((...a: A) => AsyncIterableEither<E, B>) => flow(f, fromIOEither);
 
 /**
  * @category conversions
@@ -392,6 +414,9 @@ export const fromNullable: <E>(
 );
 
 /**
+ * Turns every `Left` into a `Right` and every `Right` into a `Left`.
+ *
+ * @category utils
  * @since 1.0.0
  */
 export const swap: <E, A>(
@@ -410,6 +435,24 @@ export const map: <A, B>(
 ) => <E>(fa: AsyncIterableEither<E, A>) => AsyncIterableEither<E, B> = ET.map(
   AI.Functor,
 );
+
+/**
+ * Same as [`map`](#map), but passing also the index to the iterating
+ * function: the element's position in the stream, `Left`s included,
+ * whatever order parallel pulls finish in.
+ *
+ * @category mapping
+ * @since 1.0.0
+ */
+export const mapWithIndex =
+  <A, B>(f: (i: number, a: A) => B) =>
+  <E>(fa: AsyncIterableEither<E, A>): AsyncIterableEither<E, B> =>
+    pipe(
+      fa,
+      AI.mapWithIndex((i, ea: Either<E, A>) =>
+        E.isLeft(ea) ? ea : E.right(f(i, ea.right)),
+      ),
+    );
 
 /**
  * Returns a `AsyncIterableEither` whose failure and success channels have been mapped by the specified pair of functions, `f` and `g`.
@@ -487,6 +530,25 @@ export const flatMap: {
 } = dual(2, flatMap_(AI.Monad));
 
 /**
+ * Same as [`flatMap`](#flatmap), but passing also the index to the iterating
+ * function: the element's position in the stream, `Left`s included,
+ * whatever order parallel pulls finish in.
+ *
+ * @category sequencing
+ * @since 1.0.0
+ */
+export const flatMapWithIndex =
+  <A, E2, B>(f: (i: number, a: A) => AsyncIterableEither<E2, B>) =>
+  <E1>(ma: AsyncIterableEither<E1, A>): AsyncIterableEither<E1 | E2, B> =>
+    pipe(
+      ma,
+      AI.flatMapWithIndex(
+        (i, ea: Either<E1, A>): AsyncIterable<Either<E1 | E2, B>> =>
+          E.isLeft(ea) ? AI.of(ea) : f(i, ea.right),
+      ),
+    );
+
+/**
  * @category sequencing
  * @since 1.0.0
  */
@@ -539,23 +601,28 @@ export const flatMapOption =
   };
 
 /**
+ * The index is the element's position in the stream, `Left`s included,
+ * whatever order parallel pulls finish in.
+ *
  * @category sequencing
  * @since 1.0.0
  */
-export const flatMapTask =
-  <E, A, B>(f: (a: A) => T.Task<B>) =>
-  (fa: AsyncIterableEither<E, A>): AsyncIterableEither<E, B> => {
-    const pull = consume(fa);
-    return fromPull(async () => {
-      const maybeA = await pull();
-      if (O.isNone(maybeA)) {
-        return O.none;
-      }
+export const flatMapTaskWithIndex =
+  <E, A, B>(f: (i: number, a: A) => T.Task<B>) =>
+  (fa: AsyncIterableEither<E, A>): AsyncIterableEither<E, B> =>
+    pipe(
+      fa,
+      AI.flatMapTaskWithIndex((i, ea: Either<E, A>): T.Task<Either<E, B>> =>
+        E.isLeft(ea) ? T.of(ea) : pipe(f(i, ea.right), T.map(E.right)),
+      ),
+    );
 
-      const a = maybeA.value;
-      return O.some(E.isLeft(a) ? a : E.right(await f(a.right)()));
-    });
-  };
+/**
+ * @category sequencing
+ * @since 1.0.0
+ */
+export const flatMapTask = <E, A, B>(f: (a: A) => T.Task<B>) =>
+  flatMapTaskWithIndex<E, A, B>((_, a) => f(a));
 
 /**
  * @category sequencing
@@ -613,6 +680,25 @@ export const Functor: Functor2<URI> = {
 };
 
 /**
+ * @category instances
+ * @since 1.0.0
+ */
+export const FunctorWithIndex: FunctorWithIndex2<URI, number> = {
+  ...Functor,
+  mapWithIndex: (fa, f) => mapWithIndex(f)(fa),
+};
+
+/**
+ * @category instances
+ * @since 1.0.0
+ */
+export const Bifunctor: Bifunctor2<URI> = {
+  URI,
+  bimap: (fa, f, g) => mapBoth(fa, f, g),
+  mapLeft: (fa, f) => mapError(fa, f),
+};
+
+/**
  * Maps the value to the specified constant value.
  *
  * @category mapping
@@ -657,10 +743,42 @@ export const Apply: Apply2<URI> = {
 export const apFirst = apFirst_(Apply);
 
 /**
+ * Less strict version of [`apFirst`](#apfirst).
+ *
+ * The `W` suffix (short for **W**idening) means that the error types will be merged.
+ *
+ * @category apply
+ * @since 1.0.0
+ */
+/* eslint-disable-next-line @typescript-eslint/no-unsafe-assignment */
+export const apFirstW: <E2, B>(
+  second: AsyncIterableEither<E2, B>,
+) => <E1, A>(
+  first: AsyncIterableEither<E1, A>,
+  /* eslint-disable-next-line @typescript-eslint/no-explicit-any */
+) => AsyncIterableEither<E1 | E2, A> = apFirst as any;
+
+/**
  * @category apply
  * @since 1.0.0
  */
 export const apSecond = apSecond_(Apply);
+
+/**
+ * Less strict version of [`apSecond`](#apsecond).
+ *
+ * The `W` suffix (short for **W**idening) means that the error types will be merged.
+ *
+ * @category apply
+ * @since 1.0.0
+ */
+/* eslint-disable-next-line @typescript-eslint/no-unsafe-assignment */
+export const apSecondW: <E2, B>(
+  second: AsyncIterableEither<E2, B>,
+) => <E1, A>(
+  first: AsyncIterableEither<E1, A>,
+  /* eslint-disable-next-line @typescript-eslint/no-explicit-any */
+) => AsyncIterableEither<E1 | E2, B> = apSecond as any;
 
 /**
  * @category instances
@@ -769,6 +887,36 @@ export const fromPredicate: {
     onFalse: (a: A) => E,
   ): (a: A) => AsyncIterableEither<E, A>;
 } = fromPredicate_(FromEither);
+
+/**
+ * @category lifting
+ * @since 1.0.0
+ */
+export const liftNullable =
+  <A extends ReadonlyArray<unknown>, B, E>(
+    f: (...a: A) => B | null | undefined,
+    onNullable: (...a: A) => E,
+  ) =>
+  (...a: A): AsyncIterableEither<E, NonNullable<B>> => {
+    const b = f(...a);
+    return fromEither(
+      b === null || b === undefined ? E.left(onNullable(...a)) : E.right(b),
+    );
+  };
+
+/**
+ * @category lifting
+ * @since 1.0.0
+ */
+export const liftOption =
+  <A extends ReadonlyArray<unknown>, B, E>(
+    f: (...a: A) => O.Option<B>,
+    onNone: (...a: A) => E,
+  ) =>
+  (...a: A): AsyncIterableEither<E, B> => {
+    const b = f(...a);
+    return fromEither(O.isSome(b) ? E.right(b.value) : E.left(onNone(...a)));
+  };
 
 /**
  * @category instances
@@ -1270,10 +1418,44 @@ export {
 };
 
 /**
+ * The `W` suffix (short for **W**idening) means that the error types will be merged.
+ *
+ * @category do notation
+ * @since 1.0.0
+ */
+/* eslint-disable-next-line @typescript-eslint/no-unsafe-assignment */
+export const bindW: <N extends string, A, E2, B>(
+  name: Exclude<N, keyof A>,
+  f: (a: A) => AsyncIterableEither<E2, B>,
+) => <E1>(fa: AsyncIterableEither<E1, A>) => AsyncIterableEither<
+  E1 | E2,
+  { readonly [K in keyof A | N]: K extends keyof A ? A[K] : B }
+  /* eslint-disable-next-line @typescript-eslint/no-explicit-any */
+> = bind as any;
+
+/**
  * @category do notation
  * @since 1.0.0
  */
 export const apS = apS_(Apply);
+
+/**
+ * Less strict version of [`apS`](#aps).
+ *
+ * The `W` suffix (short for **W**idening) means that the error types will be merged.
+ *
+ * @category do notation
+ * @since 1.0.0
+ */
+/* eslint-disable-next-line @typescript-eslint/no-unsafe-assignment */
+export const apSW: <A, N extends string, E2, B>(
+  name: Exclude<N, keyof A>,
+  fb: AsyncIterableEither<E2, B>,
+) => <E1>(fa: AsyncIterableEither<E1, A>) => AsyncIterableEither<
+  E1 | E2,
+  { readonly [K in keyof A | N]: K extends keyof A ? A[K] : B }
+  /* eslint-disable-next-line @typescript-eslint/no-explicit-any */
+> = apS as any;
 
 /**
  * Collects the `Right` values into an Iterable, pulling up to `limit` at a
@@ -1354,3 +1536,152 @@ export function toArrayLimited<E, A>(limit: number, options?: AI.OrderOptions) {
 export function toArraySeq<E, A>() {
   return toArrayPar<E, A>(1);
 }
+
+/**
+ * Pulls up to `limit` elements at a time and reduces the `Right` values,
+ * stopping at the first `Left`, which becomes the result.
+ *
+ * By default `f` sees values as their pulls finish, and the fold stops at
+ * the first `Left` to arrive. With `{ keepOrder: true }` `f` sees them in the
+ * order their pulls started, and "first" means first in that order, so for a
+ * source read directly, or through one-to-one combinators, the result is the
+ * same as [`reduceWithIndexSeq`](#reducewithindexseq)'s.
+ *
+ * The index is the order the element's pull started in, its position in the
+ * stream for a source read directly.
+ *
+ * @category folding
+ * @since 1.0.0
+ */
+export function reduceWithIndexPar<A, B>(
+  b: B,
+  f: (i: number, b: B, a: A) => B,
+  limit: number,
+  options?: AI.OrderOptions,
+): <E>(fa: AsyncIterableEither<E, A>) => TE.TaskEither<E, B> {
+  const reduce = reduceUntil<Either<unknown, A>, B>(
+    limit,
+    E.isRight,
+    () => b,
+    (i, b, ea) => (E.isRight(ea) ? f(i, b, ea.right) : b),
+    options?.keepOrder,
+  );
+
+  return <E>(fa: AsyncIterableEither<E, A>) =>
+    pipe(
+      reduce(fa),
+      T.map(({ b, stop }): Either<E, B> =>
+        O.isSome(stop) && E.isLeft(stop.value)
+          ? E.left(stop.value.left as E)
+          : E.right(b),
+      ),
+    );
+}
+
+/**
+ * Pulls up to `limit` elements at a time and reduces the `Right` values,
+ * stopping at the first `Left`. See
+ * [`reduceWithIndexPar`](#reducewithindexpar) for the order, and `keepOrder`.
+ *
+ * @category folding
+ * @since 1.0.0
+ */
+export function reducePar<A, B>(
+  b: B,
+  f: (b: B, a: A) => B,
+  limit: number,
+  options?: AI.OrderOptions,
+): <E>(fa: AsyncIterableEither<E, A>) => TE.TaskEither<E, B> {
+  return reduceWithIndexPar<A, B>(b, (_, b, a) => f(b, a), limit, options);
+}
+
+/**
+ * Reduces the `Right` values in source order, one pull at a time, and stops
+ * at the first `Left`.
+ *
+ * @category folding
+ * @since 1.0.0
+ */
+export function reduceWithIndexSeq<A, B>(
+  b: B,
+  f: (i: number, b: B, a: A) => B,
+): <E>(fa: AsyncIterableEither<E, A>) => TE.TaskEither<E, B> {
+  return reduceWithIndexPar(b, f, 1);
+}
+
+/**
+ * Reduces the `Right` values in source order, one pull at a time, and stops
+ * at the first `Left`.
+ *
+ * @category folding
+ * @since 1.0.0
+ */
+export function reduceSeq<A, B>(
+  b: B,
+  f: (b: B, a: A) => B,
+): <E>(fa: AsyncIterableEither<E, A>) => TE.TaskEither<E, B> {
+  return reducePar(b, f, 1);
+}
+
+/**
+ * Pulls up to `limit` elements at a time and combines the `Right` values,
+ * stopping at the first `Left`. See
+ * [`reduceWithIndexPar`](#reducewithindexpar) for the order, and `keepOrder`.
+ *
+ * @category folding
+ * @since 1.0.0
+ */
+export const foldMapWithIndexPar =
+  <M>(M: Monoid<M>, limit: number, options?: AI.OrderOptions) =>
+  <A>(
+    f: (i: number, a: A) => M,
+  ): (<E>(fa: AsyncIterableEither<E, A>) => TE.TaskEither<E, M>) =>
+    reduceWithIndexPar<A, M>(
+      M.empty,
+      (i, b, a) => M.concat(b, f(i, a)),
+      limit,
+      options,
+    );
+
+/**
+ * Pulls up to `limit` elements at a time and combines the `Right` values,
+ * stopping at the first `Left`. See
+ * [`reduceWithIndexPar`](#reducewithindexpar) for the order, and `keepOrder`.
+ *
+ * @category folding
+ * @since 1.0.0
+ */
+export const foldMapPar =
+  <M>(M: Monoid<M>, limit: number, options?: AI.OrderOptions) =>
+  <A>(
+    f: (a: A) => M,
+  ): (<E>(fa: AsyncIterableEither<E, A>) => TE.TaskEither<E, M>) =>
+    foldMapWithIndexPar(M, limit, options)((_, a: A) => f(a));
+
+/**
+ * Combines the `Right` values in source order, one pull at a time, and stops
+ * at the first `Left`.
+ *
+ * @category folding
+ * @since 1.0.0
+ */
+export const foldMapWithIndexSeq =
+  <M>(M: Monoid<M>) =>
+  <A>(
+    f: (i: number, a: A) => M,
+  ): (<E>(fa: AsyncIterableEither<E, A>) => TE.TaskEither<E, M>) =>
+    foldMapWithIndexPar(M, 1)(f);
+
+/**
+ * Combines the `Right` values in source order, one pull at a time, and stops
+ * at the first `Left`.
+ *
+ * @category folding
+ * @since 1.0.0
+ */
+export const foldMapSeq =
+  <M>(M: Monoid<M>) =>
+  <A>(
+    f: (a: A) => M,
+  ): (<E>(fa: AsyncIterableEither<E, A>) => TE.TaskEither<E, M>) =>
+    foldMapWithIndexPar(M, 1)((_, a: A) => f(a));

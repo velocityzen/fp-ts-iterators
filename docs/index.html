@@ -100,12 +100,15 @@ them as values.</li>
 <h1 id="folds">Folds</h1>
 <p>A pipeline runs when a fold pulls it. Each fold comes in two versions:</p>
 <ul>
-<li>**<code>*Seq</code>** (<code>toArraySeq()</code>, <code>foldMapSeq(M)</code>) pulls one element at a time.</li>
-<li>**<code>*Par</code>** (<code>toArrayPar(limit)</code>, <code>foldMapPar(M, limit)</code>) keeps up to <code>limit</code>
-pulls in flight. <code>limit</code> is a positive integer; anything else throws a
-<code>RangeError</code> when the fold is made. Up to 256 pulls start at once, and above
-that each pull that brings a value starts up to two more, so a short source
-is pulled at most about 256 plus twice its length times, whatever the limit.</li>
+<li>**<code>*Seq</code>** (<code>toArraySeq()</code>, <code>foldMapSeq(M)</code>, <code>reduceSeq(b, f)</code>) pulls one
+element at a time.</li>
+<li>**<code>*Par</code>** (<code>toArrayPar(limit)</code>, <code>foldMapPar(M, limit)</code>,
+<code>reducePar(b, f, limit)</code>) takes its <code>*Seq</code> twin&#39;s arguments, then <code>limit</code>,
+and keeps up to <code>limit</code> pulls in flight. <code>limit</code> is a positive integer;
+anything else throws a <code>RangeError</code> when the fold is made. Up to 256 pulls
+start at once, and above that each pull that brings a value starts up to two
+more, so a short source is pulled at most about 256 plus twice its length
+times, whatever the limit.</li>
 </ul>
 <p>The <code>AsyncIterableEither</code> folds stop at the first <code>Left</code> and return it in a
 <code>TaskEither</code>. The <code>AsyncIterableOption</code> folds stop at the first <code>None</code> and
@@ -124,8 +127,9 @@ versions stop at the first <code>Left</code> or <code>None</code> to arrive. Pas
 <li>With <code>keepOrder</code>, <code>toArrayPar</code> gives the same result as <code>toArraySeq()</code> for a
 source read directly or through one-to-one combinators such as <code>map</code> and
 <code>flatMapTask</code>, and stops at the first <code>Left</code> or <code>None</code> in that order.
-<code>foldMapPar(M, n, { keepOrder: true })</code> combines in that order too, so it
-matches <code>foldMapSeq</code> for any monoid.</li>
+<code>foldMapPar(M, n, { keepOrder: true })</code> and
+<code>reducePar(b, f, n, { keepOrder: true })</code> combine in that order too, so they
+match <code>foldMapSeq</code> and <code>reduceSeq</code> for any monoid or reducer.</li>
 <li><code>flatMap</code> takes the same option, <code>flatMap(f, { keepOrder: true })</code>, to hand
 its values out in source order under parallel pulls. Without it, values from
 neighbouring inner iterables can interleave.</li>

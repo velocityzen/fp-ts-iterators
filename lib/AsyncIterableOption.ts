@@ -16,12 +16,11 @@ import {
   apSecond as apSecond_,
 } from "fp-ts/lib/Apply.js";
 import * as chainable from "fp-ts/lib/Chain.js";
-import { Compactable1, compact as compact_ } from "fp-ts/lib/Compactable.js";
 import { Either, isLeft, right } from "fp-ts/lib/Either.js";
 import {
-  filterMap as filterMap_,
-  filter as filter_,
-} from "fp-ts/lib/Filterable.js";
+  PredicateWithIndex,
+  RefinementWithIndex,
+} from "fp-ts/lib/FilterableWithIndex.js";
 import {
   FromEither1,
   fromEitherK as fromEitherK_,
@@ -34,11 +33,13 @@ import {
   flap as flap_,
   let as let_,
 } from "fp-ts/lib/Functor.js";
+import { FunctorWithIndex1 } from "fp-ts/lib/FunctorWithIndex.js";
 import { IO } from "fp-ts/lib/IO.js";
 import { Monad1 } from "fp-ts/lib/Monad.js";
 import { MonadIO1 } from "fp-ts/lib/MonadIO.js";
 import { MonadTask1 } from "fp-ts/lib/MonadTask.js";
 import { MonadThrow1 } from "fp-ts/lib/MonadThrow.js";
+import { Monoid } from "fp-ts/lib/Monoid.js";
 import * as O from "fp-ts/lib/Option.js";
 import { Option } from "fp-ts/lib/Option.js";
 import * as OT from "fp-ts/lib/OptionT.js";
@@ -53,11 +54,12 @@ import * as TO from "fp-ts/lib/TaskOption.js";
 import { LazyArg, flow, identity, pipe } from "fp-ts/lib/function.js";
 import * as AI from "./AsyncIterable.js";
 import { AsyncIterableEither } from "./AsyncIterableEither.js";
-import { collect } from "./internalReduce.js";
+import { collect, reduceUntil } from "./internalReduce.js";
 import * as I from "./Iterable.js";
 import { asUnit as asUnit_, as as as_, dual, tap as tap_ } from "./internal.js";
 import { flatMap as flatMap_ } from "./internalOption.js";
 import { consume, fromPull } from "./internalProtocol.js";
+import { pullFilterMap } from "./internalPull.js";
 import { TaskOption } from "fp-ts/lib/TaskOption.js";
 
 /**
@@ -353,6 +355,15 @@ export const fromNullable: <A>(a: A) => AsyncIterableOption<NonNullable<A>> =
   OT.fromNullable(AI.Pointed);
 
 /**
+ * @category lifting
+ * @since 1.0.0
+ */
+export const fromNullableK: <A extends ReadonlyArray<unknown>, B>(
+  f: (...a: A) => B | null | undefined,
+) => (...a: A) => AsyncIterableOption<NonNullable<B>> =
+  /*#__PURE__*/ OT.fromNullableK(AI.Pointed);
+
+/**
  * @category interop
  * @since 1.0.0
  */
@@ -381,6 +392,24 @@ export const map: <A, B>(
 );
 
 /**
+ * Same as [`map`](#map), but passing also the index to the iterating
+ * function: the element's position in the stream, `None`s included,
+ * whatever order parallel pulls finish in.
+ *
+ * @category mapping
+ * @since 1.0.0
+ */
+export const mapWithIndex =
+  <A, B>(f: (i: number, a: A) => B) =>
+  (fa: AsyncIterableOption<A>): AsyncIterableOption<B> =>
+    pipe(
+      fa,
+      AI.mapWithIndex((i, oa: Option<A>) =>
+        O.isNone(oa) ? oa : O.some(f(i, oa.value)),
+      ),
+    );
+
+/**
  * @since 1.0.0
  * @category apply
  */
@@ -402,6 +431,24 @@ export const flatMap: {
     f: (a: A) => AsyncIterableOption<B>,
   ): AsyncIterableOption<B>;
 } = dual(2, flatMap_(AI.Monad));
+
+/**
+ * Same as [`flatMap`](#flatmap), but passing also the index to the iterating
+ * function: the element's position in the stream, `None`s included,
+ * whatever order parallel pulls finish in.
+ *
+ * @category sequencing
+ * @since 1.0.0
+ */
+export const flatMapWithIndex =
+  <A, B>(f: (i: number, a: A) => AsyncIterableOption<B>) =>
+  (ma: AsyncIterableOption<A>): AsyncIterableOption<B> =>
+    pipe(
+      ma,
+      AI.flatMapWithIndex((i, oa: Option<A>): AsyncIterable<Option<B>> =>
+        O.isNone(oa) ? AI.of(oa) : f(i, oa.value),
+      ),
+    );
 
 /**
  * @category sequencing
@@ -456,23 +503,28 @@ export const flatMapOption =
   };
 
 /**
+ * The index is the element's position in the stream, `None`s included,
+ * whatever order parallel pulls finish in.
+ *
  * @category sequencing
  * @since 1.0.0
  */
-export const flatMapTask =
-  <A, B>(f: (a: A) => T.Task<B>) =>
-  (fa: AsyncIterableOption<A>): AsyncIterableOption<B> => {
-    const pull = consume(fa);
-    return fromPull(async () => {
-      const maybeA = await pull();
-      if (O.isNone(maybeA)) {
-        return O.none;
-      }
+export const flatMapTaskWithIndex =
+  <A, B>(f: (i: number, a: A) => T.Task<B>) =>
+  (fa: AsyncIterableOption<A>): AsyncIterableOption<B> =>
+    pipe(
+      fa,
+      AI.flatMapTaskWithIndex((i, oa: Option<A>): T.Task<Option<B>> =>
+        O.isNone(oa) ? T.of(oa) : pipe(f(i, oa.value), T.map(O.some)),
+      ),
+    );
 
-      const a = maybeA.value;
-      return O.some(O.isNone(a) ? a : O.some(await f(a.value)()));
-    });
-  };
+/**
+ * @category sequencing
+ * @since 1.0.0
+ */
+export const flatMapTask = <A, B>(f: (a: A) => T.Task<B>) =>
+  flatMapTaskWithIndex((_, a: A) => f(a));
 
 /**
  * @category sequencing
@@ -521,40 +573,146 @@ export const flatten: <A>(
 ) => AsyncIterableOption<A> = flatMap(identity);
 
 /**
+ * Same as [`filter`](#filter), but passing also the index to the iterating
+ * function.
+ *
+ * The index is the element's position in the stream, `None`s included,
+ * whatever order parallel pulls finish in.
+ *
  * @category filtering
  * @since 1.0.0
  */
-export const compact: Compactable1<URI>["compact"] = compact_(
-  AI.Functor,
-  O.Compactable,
-);
+export const filterWithIndex: {
+  <A, B extends A>(
+    refinementWithIndex: RefinementWithIndex<number, A, B>,
+  ): (fa: AsyncIterableOption<A>) => AsyncIterableOption<B>;
+  <A>(
+    predicateWithIndex: PredicateWithIndex<number, A>,
+  ): <B extends A>(fb: AsyncIterableOption<B>) => AsyncIterableOption<B>;
+  <A>(
+    predicateWithIndex: PredicateWithIndex<number, A>,
+  ): (fa: AsyncIterableOption<A>) => AsyncIterableOption<A>;
+} =
+  <A>(predicateWithIndex: PredicateWithIndex<number, A>) =>
+  (fa: AsyncIterableOption<A>): AsyncIterableOption<A> =>
+    pullFilterMap(fa, (i, oa) =>
+      O.isNone(oa) || predicateWithIndex(i, oa.value) ? O.some(oa) : O.none,
+    );
 
 /**
+ * Drops the `Some` values that fail the predicate. `None` values stay, so
+ * the folds still stop at them.
+ *
  * @category filtering
  * @since 1.0.0
  */
 export const filter: {
   <A, B extends A>(
     refinement: Refinement<A, B>,
-  ): (fb: AsyncIterableOption<A>) => AsyncIterableOption<B>;
+  ): (fa: AsyncIterableOption<A>) => AsyncIterableOption<B>;
   <A>(
     predicate: Predicate<A>,
   ): <B extends A>(fb: AsyncIterableOption<B>) => AsyncIterableOption<B>;
   <A>(
     predicate: Predicate<A>,
   ): (fa: AsyncIterableOption<A>) => AsyncIterableOption<A>;
-} = filter_(AI.Functor, O.Filterable);
+} = <A>(predicate: Predicate<A>) => filterWithIndex<A>((_, a) => predicate(a));
+
+/**
+ * The index is the element's position in the stream, `None`s included,
+ * whatever order parallel pulls finish in.
+ *
+ * @category filtering
+ * @since 1.0.0
+ */
+export const filterTaskWithIndex: {
+  <A>(
+    predicateWithIndex: AI.PredicateTaskWithIndex<number, A>,
+  ): <B extends A>(fb: AsyncIterableOption<B>) => AsyncIterableOption<B>;
+  <A>(
+    predicateWithIndex: AI.PredicateTaskWithIndex<number, A>,
+  ): (fa: AsyncIterableOption<A>) => AsyncIterableOption<A>;
+} =
+  <A>(predicateWithIndex: AI.PredicateTaskWithIndex<number, A>) =>
+  (fa: AsyncIterableOption<A>): AsyncIterableOption<A> =>
+    pullFilterMap(fa, async (i, oa) =>
+      O.isNone(oa) || (await predicateWithIndex(i, oa.value)())
+        ? O.some(oa)
+        : O.none,
+    );
 
 /**
  * @category filtering
  * @since 1.0.0
  */
-export const filterMap: <A, B>(
-  f: (a: A) => Option<B>,
-) => (fga: AsyncIterableOption<A>) => AsyncIterableOption<B> = filterMap_(
-  AI.Functor,
-  O.Filterable,
-);
+export const filterTask: {
+  <A>(
+    predicate: AI.PredicateTask<A>,
+  ): <B extends A>(fb: AsyncIterableOption<B>) => AsyncIterableOption<B>;
+  <A>(
+    predicate: AI.PredicateTask<A>,
+  ): (fa: AsyncIterableOption<A>) => AsyncIterableOption<A>;
+} = <A>(predicate: AI.PredicateTask<A>) =>
+  filterTaskWithIndex<A>((_, a) => predicate(a));
+
+/**
+ * Same as [`filterMap`](#filtermap), but passing also the index to the
+ * iterating function.
+ *
+ * The index is the element's position in the stream, `None`s included,
+ * whatever order parallel pulls finish in.
+ *
+ * @category filtering
+ * @since 1.0.0
+ */
+export const filterMapWithIndex =
+  <A, B>(f: (i: number, a: A) => Option<B>) =>
+  (fa: AsyncIterableOption<A>): AsyncIterableOption<B> =>
+    pullFilterMap(fa, (i, oa): Option<Option<B>> =>
+      O.isNone(oa) ? O.some(oa) : pipe(f(i, oa.value), O.map(O.some)),
+    );
+
+/**
+ * Maps the `Some` values and drops those `f` gives `None` for. `None` values
+ * stay, so the folds still stop at them.
+ *
+ * @category filtering
+ * @since 1.0.0
+ */
+export const filterMap = <A, B>(f: (a: A) => Option<B>) =>
+  filterMapWithIndex<A, B>((_, a) => f(a));
+
+/**
+ * The index is the element's position in the stream, `None`s included,
+ * whatever order parallel pulls finish in.
+ *
+ * @category filtering
+ * @since 1.0.0
+ */
+export const filterMapTaskWithIndex =
+  <A, B>(f: (i: number, a: A) => Task<Option<B>>) =>
+  (fa: AsyncIterableOption<A>): AsyncIterableOption<B> =>
+    pullFilterMap(fa, async (i, oa): Promise<Option<Option<B>>> =>
+      O.isNone(oa) ? O.some(oa) : pipe(await f(i, oa.value)(), O.map(O.some)),
+    );
+
+/**
+ * @category filtering
+ * @since 1.0.0
+ */
+export const filterMapTask = <A, B>(f: (a: A) => Task<Option<B>>) =>
+  filterMapTaskWithIndex<A, B>((_, a) => f(a));
+
+/**
+ * Unwraps the `Some(Some(a))` values and drops the `Some(None)` ones. `None`
+ * values stay, so the folds still stop at them.
+ *
+ * @category filtering
+ * @since 1.0.0
+ */
+export const compact: <A>(
+  fa: AsyncIterableOption<Option<A>>,
+) => AsyncIterableOption<A> = /*#__PURE__*/ filterMap(identity);
 
 /**
  * @category instances
@@ -569,6 +727,15 @@ export const Pointed: Pointed1<URI> = { URI, of };
 export const Functor: Functor1<URI> = {
   URI,
   map: (fa, f) => pipe(fa, map(f)),
+};
+
+/**
+ * @category instances
+ * @since 1.0.0
+ */
+export const FunctorWithIndex: FunctorWithIndex1<URI, number> = {
+  ...Functor,
+  mapWithIndex: (fa, f) => mapWithIndex(f)(fa),
 };
 
 /**
@@ -971,3 +1138,138 @@ export function toArrayLimited<A>(limit: number, options?: AI.OrderOptions) {
 export function toArraySeq<A>() {
   return toArrayPar<A>(1);
 }
+
+/**
+ * Pulls up to `limit` elements at a time and reduces the `Some` values,
+ * stopping at the first `None`, the way the `AsyncIterableEither` folds stop
+ * at the first `Left`.
+ *
+ * By default `f` sees values as their pulls finish, and the fold stops at
+ * the first `None` to arrive. With `{ keepOrder: true }` `f` sees them in the
+ * order their pulls started, and "first" means first in that order, so for a
+ * source read directly, or through one-to-one combinators, the result is the
+ * same as [`reduceWithIndexSeq`](#reducewithindexseq)'s.
+ *
+ * The index is the order the element's pull started in, its position in the
+ * stream for a source read directly.
+ *
+ * @category folding
+ * @since 1.0.0
+ */
+export function reduceWithIndexPar<A, B>(
+  b: B,
+  f: (i: number, b: B, a: A) => B,
+  limit: number,
+  options?: AI.OrderOptions,
+): (fa: AsyncIterableOption<A>) => Task<B> {
+  return flow(
+    reduceUntil<Option<A>, B>(
+      limit,
+      O.isSome,
+      () => b,
+      (i, b, oa) => (O.isSome(oa) ? f(i, b, oa.value) : b),
+      options?.keepOrder,
+    ),
+    T.map(({ b }) => b),
+  );
+}
+
+/**
+ * Pulls up to `limit` elements at a time and reduces the `Some` values,
+ * stopping at the first `None`. See
+ * [`reduceWithIndexPar`](#reducewithindexpar) for the order, and `keepOrder`.
+ *
+ * @category folding
+ * @since 1.0.0
+ */
+export function reducePar<A, B>(
+  b: B,
+  f: (b: B, a: A) => B,
+  limit: number,
+  options?: AI.OrderOptions,
+): (fa: AsyncIterableOption<A>) => Task<B> {
+  return reduceWithIndexPar<A, B>(b, (_, b, a) => f(b, a), limit, options);
+}
+
+/**
+ * Reduces the `Some` values in source order, one pull at a time, and stops
+ * at the first `None`.
+ *
+ * @category folding
+ * @since 1.0.0
+ */
+export function reduceWithIndexSeq<A, B>(
+  b: B,
+  f: (i: number, b: B, a: A) => B,
+): (fa: AsyncIterableOption<A>) => Task<B> {
+  return reduceWithIndexPar(b, f, 1);
+}
+
+/**
+ * Reduces the `Some` values in source order, one pull at a time, and stops
+ * at the first `None`.
+ *
+ * @category folding
+ * @since 1.0.0
+ */
+export function reduceSeq<A, B>(
+  b: B,
+  f: (b: B, a: A) => B,
+): (fa: AsyncIterableOption<A>) => Task<B> {
+  return reducePar(b, f, 1);
+}
+
+/**
+ * Pulls up to `limit` elements at a time and combines the `Some` values,
+ * stopping at the first `None`. See
+ * [`reduceWithIndexPar`](#reducewithindexpar) for the order, and `keepOrder`.
+ *
+ * @category folding
+ * @since 1.0.0
+ */
+export const foldMapWithIndexPar =
+  <M>(M: Monoid<M>, limit: number, options?: AI.OrderOptions) =>
+  <A>(f: (i: number, a: A) => M): ((fa: AsyncIterableOption<A>) => Task<M>) =>
+    reduceWithIndexPar<A, M>(
+      M.empty,
+      (i, b, a) => M.concat(b, f(i, a)),
+      limit,
+      options,
+    );
+
+/**
+ * Pulls up to `limit` elements at a time and combines the `Some` values,
+ * stopping at the first `None`. See
+ * [`reduceWithIndexPar`](#reducewithindexpar) for the order, and `keepOrder`.
+ *
+ * @category folding
+ * @since 1.0.0
+ */
+export const foldMapPar =
+  <M>(M: Monoid<M>, limit: number, options?: AI.OrderOptions) =>
+  <A>(f: (a: A) => M): ((fa: AsyncIterableOption<A>) => Task<M>) =>
+    foldMapWithIndexPar(M, limit, options)((_, a: A) => f(a));
+
+/**
+ * Combines the `Some` values in source order, one pull at a time, and stops
+ * at the first `None`.
+ *
+ * @category folding
+ * @since 1.0.0
+ */
+export const foldMapWithIndexSeq =
+  <M>(M: Monoid<M>) =>
+  <A>(f: (i: number, a: A) => M): ((fa: AsyncIterableOption<A>) => Task<M>) =>
+    foldMapWithIndexPar(M, 1)(f);
+
+/**
+ * Combines the `Some` values in source order, one pull at a time, and stops
+ * at the first `None`.
+ *
+ * @category folding
+ * @since 1.0.0
+ */
+export const foldMapSeq =
+  <M>(M: Monoid<M>) =>
+  <A>(f: (a: A) => M): ((fa: AsyncIterableOption<A>) => Task<M>) =>
+    foldMapWithIndexPar(M, 1)((_, a: A) => f(a));

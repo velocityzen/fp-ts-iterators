@@ -1156,3 +1156,142 @@ describe("the deprecated *Limited folds are aliases of *Par (MM-1107)", () => {
   });
 });
 /* eslint-enable @typescript-eslint/no-deprecated */
+
+describe("AsyncIterable consistency additions", () => {
+  test("fromOption gives the Some value, or nothing", async () => {
+    expect(
+      await pipe(O.some(1), AI.fromOption, AI.toArraySeq())(),
+    ).toStrictEqual([1]);
+    expect(await pipe(O.none, AI.fromOption, AI.toArraySeq())()).toStrictEqual(
+      [],
+    );
+  });
+
+  test("fromEither gives the Right value, or nothing", async () => {
+    expect(
+      await pipe(E.right(1), AI.fromEither, AI.toArraySeq())(),
+    ).toStrictEqual([1]);
+    expect(
+      await pipe(E.left("e"), AI.fromEither, AI.toArraySeq())(),
+    ).toStrictEqual([]);
+  });
+
+  test("flatMapWithIndex passes the element's position", async () => {
+    const values = await pipe(
+      AI.fromIterable(["a", "b", "c"]),
+      AI.flatMapWithIndex((i, s: string) => AI.fromIterable([i, s])),
+      AI.toArraySeq(),
+    )();
+
+    expect(values).toStrictEqual([0, "a", 1, "b", 2, "c"]);
+  });
+
+  test("flatMapWithIndex takes keepOrder", async () => {
+    const values = await pipe(
+      AI.fromIterable(["a", "b", "c"]),
+      AI.flatMapWithIndex(
+        (i, s: string) =>
+          pipe(
+            AI.fromIterable([s, s.toUpperCase()]),
+            AI.flatMapTask((x) =>
+              T.delay((3 - i) * 5)(T.of(`${String(i)}${x}`)),
+            ),
+          ),
+        { keepOrder: true },
+      ),
+      AI.toArrayPar(6, { keepOrder: true }),
+    )();
+
+    expect(values).toStrictEqual(["0a", "0A", "1b", "1B", "2c", "2C"]);
+  });
+
+  test("flatMapIO runs the IO for each element", async () => {
+    const seen: Array<number> = [];
+    const values = await pipe(
+      AI.fromIterable([1, 2, 3]),
+      AI.flatMapIO((n: number) => () => {
+        seen.push(n);
+        return n * 10;
+      }),
+      AI.toArraySeq(),
+    )();
+
+    expect(values).toStrictEqual([10, 20, 30]);
+    expect(seen).toStrictEqual([1, 2, 3]);
+  });
+
+  test("MonadTask lifts a Task", async () => {
+    expect(
+      await pipe(AI.MonadTask.fromTask(T.of(1)), AI.toArraySeq())(),
+    ).toStrictEqual([1]);
+  });
+
+  test("reduceSeq and reduceWithIndexSeq reduce in source order", async () => {
+    const source = AI.fromIterable(["a", "b", "c"]);
+
+    expect(
+      await pipe(
+        source,
+        AI.reduceSeq("", (b, s: string) => b + s),
+      )(),
+    ).toBe("abc");
+    expect(
+      await pipe(
+        source,
+        AI.reduceWithIndexSeq("", (i, b, s: string) => `${b}${String(i)}${s}`),
+      )(),
+    ).toBe("0a1b2c");
+  });
+
+  test("reducePar reduces as pulls finish, or in order when asked", async () => {
+    const source = () =>
+      pipe(
+        AI.fromIterable(["a", "b", "c"]),
+        AI.mapWithIndex((i, s: string) => [i, s] as const),
+        AI.flatMapTask(([i, s]) => T.delay((3 - i) * 10)(T.of(s))),
+      );
+
+    expect(
+      await pipe(
+        source(),
+        AI.reducePar("", (b, s: string) => b + s, 3),
+      )(),
+    ).toBe("cba");
+    expect(
+      await pipe(
+        source(),
+        AI.reducePar("", (b, s: string) => b + s, 3, { keepOrder: true }),
+      )(),
+    ).toBe("abc");
+    expect(
+      await pipe(
+        source(),
+        AI.reduceWithIndexPar(
+          "",
+          (i, b, s: string) => `${b}${String(i)}${s}`,
+          3,
+          { keepOrder: true },
+        ),
+      )(),
+    ).toBe("0a1b2c");
+  });
+
+  test("reducePar runs again from the start", async () => {
+    const fold = pipe(
+      AI.fromIterable([1, 2, 3]),
+      AI.reducePar(0, (b, n: number) => b + n, 2),
+    );
+
+    expect(await fold()).toBe(6);
+    expect(await fold()).toBe(6);
+  });
+
+  test("foldMapWithIndexSeq combines in source order", async () => {
+    expect(
+      await pipe(
+        AI.fromIterable(["a", "b"]),
+        AI.foldMapWithIndexSeq(S.Monoid)((i, s: string) => `${String(i)}${s}`),
+      )(),
+    ).toBe("0a1b");
+  });
+});

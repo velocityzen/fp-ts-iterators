@@ -123,9 +123,11 @@ export const fromIO: <A>(fa: IO<A>) => Iterable<A> = (ma) => ({
 });
 
 /**
+ * Wraps the array in an iterable that only iterates it, so the array's own
+ * methods are out of reach.
+ *
  * @category conversions
  * @since 1.0.0
- * isn't it weird? all arrays are iterables
  */
 export const fromReadonlyArray: NaturalTransformation11<RA.URI, URI> = (
   ax,
@@ -148,6 +150,34 @@ export const of: Pointed1<URI>["of"] = (a) => ({
 });
 
 /**
+ * The `Some` value, or nothing for `None`.
+ *
+ * @category conversions
+ * @since 1.0.0
+ */
+export const fromOption = <A>(fa: Option<A>): Iterable<A> => ({
+  *[Symbol.iterator]() {
+    if (O.isSome(fa)) {
+      yield fa.value;
+    }
+  },
+});
+
+/**
+ * The `Right` value, or nothing for a `Left`.
+ *
+ * @category conversions
+ * @since 1.0.0
+ */
+export const fromEither = <E, A>(fa: Either<E, A>): Iterable<A> => ({
+  *[Symbol.iterator]() {
+    if (fa._tag === "Right") {
+      yield fa.right;
+    }
+  },
+});
+
+/**
  * @category instances
  * @since 1.0.0
  */
@@ -158,7 +188,7 @@ export const Pointed: Pointed1<URI> = { URI, of };
  * @since 1.0.0
  */
 export const mapWithIndex =
-  <A, B>(f: (index: number, a: A) => B) =>
+  <A, B>(f: (i: number, a: A) => B) =>
   (fa: Iterable<A>): Iterable<B> => ({
     *[Symbol.iterator]() {
       let i = 0;
@@ -266,20 +296,29 @@ export const Applicative: Applicative1<URI> = {
 };
 
 /**
+ * Same as [`flatMap`](#flatmap), but passing also the index to the iterating
+ * function.
+ *
  * @category sequencing
  * @since 1.0.0
  */
-export const flatMap =
-  <A, B>(f: (a: A) => Iterable<B>) =>
+export const flatMapWithIndex =
+  <A, B>(f: (i: number, a: A) => Iterable<B>) =>
   (fa: Iterable<A>): Iterable<B> => ({
     *[Symbol.iterator]() {
-      for (const a1 of fa) {
-        for (const a2 of f(a1)) {
-          yield a2;
-        }
+      let i = 0;
+      for (const a of fa) {
+        yield* f(i++, a);
       }
     },
   });
+
+/**
+ * @category sequencing
+ * @since 1.0.0
+ */
+export const flatMap = <A, B>(f: (a: A) => Iterable<B>) =>
+  flatMapWithIndex((_i, a: A) => f(a));
 
 /**
  * @category sequencing

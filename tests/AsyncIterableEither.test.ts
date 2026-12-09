@@ -1,12 +1,14 @@
 import * as A from "fp-ts/Array";
 import * as E from "fp-ts/Either";
 import * as IO from "fp-ts/IO";
+import * as IOE from "fp-ts/IOEither";
 import * as O from "fp-ts/Option";
 import * as T from "fp-ts/Task";
 import * as TE from "fp-ts/TaskEither";
 import * as TO from "fp-ts/TaskOption";
 import { identity, pipe } from "fp-ts/function";
 import * as N from "fp-ts/number";
+import * as S from "fp-ts/string";
 import { expectLeftEither, expectRightEither } from "jest-fp-ts-matchers";
 import { describe, expect, test } from "vitest";
 import * as AI from "../lib/AsyncIterable";
@@ -1101,5 +1103,265 @@ describe("tap variants (MM-1126)", () => {
     )();
 
     expect(values).toStrictEqual([E.right(0), E.left("one"), E.right(2)]);
+  });
+});
+
+describe("AsyncIterableEither consistency additions", () => {
+  const stream = <A>(items: ReadonlyArray<E.Either<string, A>>) =>
+    AI.fromIterable(items);
+
+  test("mapWithIndex counts Lefts in the index", async () => {
+    const values = await pipe(
+      stream([E.right("a"), E.left("e"), E.right("c")]),
+      AIE.mapWithIndex((i, s: string) => `${String(i)}${s}`),
+      AI.toArraySeq(),
+    )();
+
+    expect(values).toStrictEqual([E.right("0a"), E.left("e"), E.right("2c")]);
+  });
+
+  test("FunctorWithIndex maps with the index", async () => {
+    const values = await pipe(
+      AIE.FunctorWithIndex.mapWithIndex(
+        stream([E.right(1), E.right(2)]),
+        (i, n) => i + n,
+      ),
+      AIE.toArraySeq(),
+    )();
+
+    expect(values).toStrictEqual(E.right([1, 3]));
+  });
+
+  test("flatMapWithIndex passes the position and keeps Lefts", async () => {
+    const values = await pipe(
+      stream([E.right("a"), E.left("e"), E.right("c")]),
+      AIE.flatMapWithIndex((i, s: string) =>
+        i === 2 ? AIE.left<string, string>("two") : AIE.rightIterable([s, s]),
+      ),
+      AI.toArraySeq(),
+    )();
+
+    expect(values).toStrictEqual([
+      E.right("a"),
+      E.right("a"),
+      E.left("e"),
+      E.left("two"),
+    ]);
+  });
+
+  test("flatMapTaskWithIndex passes the position and keeps Lefts", async () => {
+    const values = await pipe(
+      stream([E.right("a"), E.left("e"), E.right("c")]),
+      AIE.flatMapTaskWithIndex((i, s: string) => T.of(`${String(i)}${s}`)),
+      AI.toArraySeq(),
+    )();
+
+    expect(values).toStrictEqual([E.right("0a"), E.left("e"), E.right("2c")]);
+  });
+
+  test("Bifunctor maps both channels", async () => {
+    const source = stream([E.right(1), E.left("e")]);
+
+    expect(
+      await pipe(
+        AIE.Bifunctor.bimap(source, S.size, (n) => n * 10),
+        AI.toArraySeq(),
+      )(),
+    ).toStrictEqual([E.right(10), E.left(1)]);
+    expect(
+      await pipe(AIE.Bifunctor.mapLeft(source, S.size), AI.toArraySeq())(),
+    ).toStrictEqual([E.right(1), E.left(1)]);
+  });
+
+  test("apFirstW and apSecondW widen the error type", async () => {
+    const first: AIE.AsyncIterableEither<string, number> = AIE.right(1);
+    const second: AIE.AsyncIterableEither<number, string> = AIE.right("b");
+
+    const a: AIE.AsyncIterableEither<string | number, number> = pipe(
+      first,
+      AIE.apFirstW(second),
+    );
+    const b: AIE.AsyncIterableEither<string | number, string> = pipe(
+      first,
+      AIE.apSecondW(second),
+    );
+
+    expect(await AI.toArraySeq()(a)()).toStrictEqual([E.right(1)]);
+    expect(await AI.toArraySeq()(b)()).toStrictEqual([E.right("b")]);
+  });
+
+  test("bindW and apSW widen the error type", async () => {
+    const values = await pipe(
+      AIE.Do,
+      AIE.bindW("a", () => AIE.right<string, number>(1)),
+      AIE.apSW("b", AIE.right<number, string>("b")),
+      AIE.bindW("c", ({ a, b }) =>
+        AIE.right<boolean, string>(`${String(a)}${b}`),
+      ),
+      AI.toArraySeq(),
+    )();
+
+    expect(values).toStrictEqual([E.right({ a: 1, b: "b", c: "1b" })]);
+  });
+
+  test("fromIOEitherK lifts an IOEither function", async () => {
+    const f = AIE.fromIOEitherK((n: number) =>
+      n > 0 ? IOE.right(n) : IOE.left("not positive"),
+    );
+
+    expect(await AI.toArraySeq()(f(1))()).toStrictEqual([E.right(1)]);
+    expect(await AI.toArraySeq()(f(0))()).toStrictEqual([
+      E.left("not positive"),
+    ]);
+  });
+
+  test("fromTaskOptionK lifts a TaskOption function", async () => {
+    const f = AIE.fromTaskOptionK(() => "none")((n: number) =>
+      n > 0 ? TO.some(n) : TO.none,
+    );
+
+    expect(await AI.toArraySeq()(f(1))()).toStrictEqual([E.right(1)]);
+    expect(await AI.toArraySeq()(f(0))()).toStrictEqual([E.left("none")]);
+  });
+
+  test("liftNullable turns null and undefined into a Left", async () => {
+    const f = AIE.liftNullable(
+      (n: number) => (n > 1 ? n : n === 1 ? null : undefined),
+      (n) => `nothing for ${String(n)}`,
+    );
+
+    expect(await AI.toArraySeq()(f(2))()).toStrictEqual([E.right(2)]);
+    expect(await AI.toArraySeq()(f(1))()).toStrictEqual([
+      E.left("nothing for 1"),
+    ]);
+    expect(await AI.toArraySeq()(f(0))()).toStrictEqual([
+      E.left("nothing for 0"),
+    ]);
+  });
+
+  test("liftOption turns None into a Left", async () => {
+    const f = AIE.liftOption(
+      (n: number) => (n > 0 ? O.some(n) : O.none),
+      (n) => `nothing for ${String(n)}`,
+    );
+
+    expect(await AI.toArraySeq()(f(1))()).toStrictEqual([E.right(1)]);
+    expect(await AI.toArraySeq()(f(0))()).toStrictEqual([
+      E.left("nothing for 0"),
+    ]);
+  });
+
+  test("swap turns Lefts into Rights and back", async () => {
+    expect(
+      await pipe(
+        stream([E.right(1), E.left("e")]),
+        AIE.swap,
+        AI.toArraySeq(),
+      )(),
+    ).toStrictEqual([E.left(1), E.right("e")]);
+  });
+
+  test("reduceSeq reduces the Rights", async () => {
+    expect(
+      await pipe(
+        stream([E.right(1), E.right(2), E.right(3)]),
+        AIE.reduceSeq(0, (b, n: number) => b + n),
+      )(),
+    ).toStrictEqual(E.right(6));
+  });
+
+  test("reduceSeq stops at the first Left and pulls nothing after it", async () => {
+    let pulls = 0;
+    const items = [E.right(1), E.left("first"), E.left("second"), E.right(2)];
+    const source: AsyncIterable<E.Either<string, number>> = {
+      async *[Symbol.asyncIterator]() {
+        const i = pulls++;
+        if (i < items.length) {
+          yield items[i];
+        }
+      },
+    };
+
+    expect(
+      await pipe(
+        source,
+        AIE.reduceSeq(0, (b, n: number) => b + n),
+      )(),
+    ).toStrictEqual(E.left("first"));
+    expect(pulls).toBe(2);
+  });
+
+  test("reduceWithIndexSeq passes the position", async () => {
+    expect(
+      await pipe(
+        stream([E.right("a"), E.right("b")]),
+        AIE.reduceWithIndexSeq("", (i, b, s: string) => `${b}${String(i)}${s}`),
+      )(),
+    ).toStrictEqual(E.right("0a1b"));
+  });
+
+  test("foldMapPar with keepOrder combines in order and stops at the first Left", async () => {
+    const later = (items: ReadonlyArray<E.Either<string, string>>) =>
+      pipe(
+        AI.fromIterable(items.map((a, i) => [i, a] as const)),
+        AI.flatMapTask(([i, a]) => T.delay((items.length - i) * 10)(T.of(a))),
+      );
+
+    expect(
+      await pipe(
+        later([E.right("a"), E.right("b"), E.right("c")]),
+        AIE.foldMapPar(S.Monoid, 3, { keepOrder: true })((s: string) => s),
+      )(),
+    ).toStrictEqual(E.right("abc"));
+    expect(
+      await pipe(
+        later([E.right("a"), E.left("first"), E.left("second")]),
+        AIE.foldMapPar(S.Monoid, 3, { keepOrder: true })((s: string) => s),
+      )(),
+    ).toStrictEqual(E.left("first"));
+    // by default the fold stops at the first Left to arrive
+    expect(
+      await pipe(
+        later([E.right("a"), E.left("first"), E.left("second")]),
+        AIE.foldMapPar(S.Monoid, 3)((s: string) => s),
+      )(),
+    ).toStrictEqual(E.left("second"));
+  });
+
+  test("foldMapSeq and foldMapWithIndexSeq combine in source order", async () => {
+    const source = stream([E.right("a"), E.right("b")]);
+
+    expect(
+      await pipe(
+        source,
+        AIE.foldMapSeq(S.Monoid)((s: string) => s),
+      )(),
+    ).toStrictEqual(E.right("ab"));
+    expect(
+      await pipe(
+        source,
+        AIE.foldMapWithIndexSeq(S.Monoid)((i, s: string) => `${String(i)}${s}`),
+      )(),
+    ).toStrictEqual(E.right("0a1b"));
+  });
+
+  test("reducePar with keepOrder passes the position", async () => {
+    expect(
+      await pipe(
+        stream([E.right("a"), E.right("b"), E.right("c")]),
+        AIE.reduceWithIndexPar(
+          "",
+          (i, b, s: string) => `${b}${String(i)}${s}`,
+          2,
+          { keepOrder: true },
+        ),
+      )(),
+    ).toStrictEqual(E.right("0a1b2c"));
+    expect(
+      await pipe(
+        stream([E.right(1), E.right(2)]),
+        AIE.reducePar(0, (b, n: number) => b + n, 2),
+      )(),
+    ).toStrictEqual(E.right(3));
   });
 });

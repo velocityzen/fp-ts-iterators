@@ -31,6 +31,7 @@ import { FunctorWithIndex1 } from "fp-ts/lib/FunctorWithIndex.js";
 import { IO } from "fp-ts/lib/IO.js";
 import { Monad1 } from "fp-ts/lib/Monad.js";
 import { MonadIO1 } from "fp-ts/lib/MonadIO.js";
+import { MonadTask1 } from "fp-ts/lib/MonadTask.js";
 import { Monoid } from "fp-ts/lib/Monoid.js";
 import * as O from "fp-ts/lib/Option.js";
 import { Pointed1 } from "fp-ts/lib/Pointed.js";
@@ -186,6 +187,24 @@ export const fromIterable: <A>(fa: Iterable<A>) => AsyncIterable<A> = (fa) =>
   });
 
 /**
+ * The `Some` value, or nothing for `None`.
+ *
+ * @category conversions
+ * @since 1.0.0
+ */
+export const fromOption: <A>(fa: O.Option<A>) => AsyncIterable<A> = (fa) =>
+  fromIterable(I.fromOption(fa));
+
+/**
+ * The `Right` value, or nothing for a `Left`.
+ *
+ * @category conversions
+ * @since 1.0.0
+ */
+export const fromEither: <E, A>(fa: Either<E, A>) => AsyncIterable<A> = (fa) =>
+  fromIterable(I.fromEither(fa));
+
+/**
  * Converts a standard async iterable, such as an async generator, a Node
  * stream or another library's iterable, into one this library can pull.
  *
@@ -304,15 +323,15 @@ export const Pointed: Pointed1<URI> = { URI, of };
  * @since 1.0.0
  */
 export const mapWithIndex =
-  <A, B>(f: (index: number, a: A) => B) =>
+  <A, B>(f: (i: number, a: A) => B) =>
   (fa: AsyncIterable<A>): AsyncIterable<B> => {
     const pull = consume(fa);
-    let i = 0;
+    let started = 0;
     return fromPull(() => {
       // the element's position in the source: this read starts now
-      const index = i++;
+      const i = started++;
       return pull().then((maybeA) =>
-        O.isSome(maybeA) ? O.some(f(index, maybeA.value)) : O.none,
+        O.isSome(maybeA) ? O.some(f(i, maybeA.value)) : O.none,
       );
     });
   };
@@ -957,15 +976,15 @@ export const flatMapIterable =
  * @since 1.0.0
  */
 export const flatMapTaskWithIndex =
-  <A, B>(f: (index: number, a: A) => T.Task<B>) =>
+  <A, B>(f: (i: number, a: A) => T.Task<B>) =>
   (fa: AsyncIterable<A>): AsyncIterable<B> => {
     const pull = consume(fa);
-    let i = 0;
+    let started = 0;
     return fromPull(async () => {
       // the element's position in the source: this read starts now
-      const index = i++;
+      const i = started++;
       const maybeA = await pull();
-      return O.isSome(maybeA) ? O.some(await f(index, maybeA.value)()) : O.none;
+      return O.isSome(maybeA) ? O.some(await f(i, maybeA.value)()) : O.none;
     });
   };
 
@@ -975,6 +994,27 @@ export const flatMapTaskWithIndex =
  */
 export const flatMapTask = <A, B>(f: (a: A) => T.Task<B>) =>
   flatMapTaskWithIndex((_i, a: A) => f(a));
+
+/**
+ * Same as [`flatMap`](#flatmap), but passing also the index to the iterating
+ * function: the element's position in the source, whatever order parallel
+ * pulls finish in.
+ *
+ * @category sequencing
+ * @since 1.0.0
+ */
+export const flatMapWithIndex =
+  <A, B>(f: (i: number, a: A) => AsyncIterable<B>, options?: OrderOptions) =>
+  (fa: AsyncIterable<A>): AsyncIterable<B> =>
+    pipe(fa, mapWithIndex(f), flatMap(identity, options));
+
+/**
+ * Runs the `IO` for each element and gives its result.
+ *
+ * @category sequencing
+ * @since 1.0.0
+ */
+export const flatMapIO = <A, B>(f: (a: A) => IO<B>) => map((a: A) => f(a)());
 
 /**
  * @category sequencing
@@ -1045,6 +1085,15 @@ export const FromTask: FromTask1<URI> = {
 export const MonadIO: MonadIO1<URI> = {
   ...Monad,
   fromIO,
+};
+
+/**
+ * @category instances
+ * @since 1.0.0
+ */
+export const MonadTask: MonadTask1<URI> = {
+  ...MonadIO,
+  fromTask,
 };
 
 /**
@@ -1457,6 +1506,75 @@ export function toArraySeq<A>() {
 }
 
 /**
+ * Pulls up to `limit` elements at a time and reduces them.
+ *
+ * By default `f` sees them as their pulls finish, which with a limit above 1
+ * need not be source order. With `{ keepOrder: true }` it sees them in the
+ * order their pulls started, which is the source order for a source read
+ * directly or through one-to-one combinators, so the result is
+ * [`reduceWithIndexSeq`](#reducewithindexseq)'s. A value that finishes ahead
+ * of an earlier one waits for it.
+ *
+ * The index is the order the element's pull started in, its position in the
+ * source for a source read directly.
+ *
+ * @category folding
+ * @since 1.0.0
+ */
+export function reduceWithIndexPar<A, B>(
+  b: B,
+  f: (i: number, b: B, a: A) => B,
+  limit: number,
+  options?: OrderOptions,
+): (fa: AsyncIterable<A>) => T.Task<B> {
+  return options?.keepOrder === true
+    ? reduceInOrderLimited(limit, () => b, f)
+    : reduceUntilWithIndexLimitedLazy(limit, constTrue, () => b, f);
+}
+
+/**
+ * Pulls up to `limit` elements at a time and reduces them. See
+ * [`reduceWithIndexPar`](#reducewithindexpar) for the order, and `keepOrder`.
+ *
+ * @category folding
+ * @since 1.0.0
+ */
+export function reducePar<A, B>(
+  b: B,
+  f: (b: B, a: A) => B,
+  limit: number,
+  options?: OrderOptions,
+): (fa: AsyncIterable<A>) => T.Task<B> {
+  return reduceWithIndexPar<A, B>(b, (_, b, a) => f(b, a), limit, options);
+}
+
+/**
+ * Reduces the elements in source order, one pull at a time.
+ *
+ * @category folding
+ * @since 1.0.0
+ */
+export function reduceWithIndexSeq<A, B>(
+  b: B,
+  f: (i: number, b: B, a: A) => B,
+): (fa: AsyncIterable<A>) => T.Task<B> {
+  return reduceWithIndexPar(b, f, 1);
+}
+
+/**
+ * Reduces the elements in source order, one pull at a time.
+ *
+ * @category folding
+ * @since 1.0.0
+ */
+export function reduceSeq<A, B>(
+  b: B,
+  f: (b: B, a: A) => B,
+): (fa: AsyncIterable<A>) => T.Task<B> {
+  return reducePar(b, f, 1);
+}
+
+/**
  * Pulls up to `limit` elements at a time and combines them, as
  * [`foldMapPar`](#foldmappar) does, in the order their pulls finish unless
  * `{ keepOrder: true }` is given. The index is the order the element's pull
@@ -1467,19 +1585,24 @@ export function toArraySeq<A>() {
  */
 export const foldMapWithIndexPar =
   <M>(M: Monoid<M>, limit: number, options?: OrderOptions) =>
-  <A>(f: (i: number, a: A) => M) =>
-  (fa: AsyncIterable<A>): T.Task<M> => {
-    const concat = (i: number, b: M, a: A) => M.concat(b, f(i, a));
+  <A>(f: (i: number, a: A) => M): ((fa: AsyncIterable<A>) => T.Task<M>) =>
+    reduceWithIndexPar<A, M>(
+      M.empty,
+      (i, b, a) => M.concat(b, f(i, a)),
+      limit,
+      options,
+    );
 
-    return options?.keepOrder === true
-      ? reduceInOrderLimited(limit, () => M.empty, concat)(fa)
-      : reduceUntilWithIndexLimitedLazy(
-          limit,
-          constTrue,
-          () => M.empty,
-          concat,
-        )(fa);
-  };
+/**
+ * Combines the elements in source order, one pull at a time.
+ *
+ * @category folding
+ * @since 1.0.0
+ */
+export const foldMapWithIndexSeq =
+  <M>(M: Monoid<M>) =>
+  <A>(f: (i: number, a: A) => M): ((fa: AsyncIterable<A>) => T.Task<M>) =>
+    foldMapWithIndexPar(M, 1)(f);
 
 /**
  * Pulls up to `limit` elements at a time and combines them.

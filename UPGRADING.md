@@ -7,7 +7,8 @@ is behaviour:
 - how library iterables meet `for await` and standard async iterables;
 - the order of `ap` and of `flatMap` under parallel folds;
 - how indices are counted;
-- what happens when a source feeds more than one pipeline.
+- what happens when a source feeds more than one pipeline;
+- what the `AsyncIterableOption` filters do with the values they drop.
 
 Each section below says what changed, how to spot affected code and what to
 write instead. The 0.6.5 and 1.0.0 results quoted were produced by running
@@ -17,7 +18,11 @@ The examples use these imports:
 
 ```ts
 import { pipe } from "fp-ts/function";
-import { AsyncIterable as AI } from "fp-ts-iterators";
+import * as O from "fp-ts/Option";
+import {
+  AsyncIterable as AI,
+  AsyncIterableOption as AIO,
+} from "fp-ts-iterators";
 
 const delay = (ms: number) => () =>
   new Promise<number>((resolve) => setTimeout(() => resolve(ms), ms));
@@ -36,7 +41,9 @@ const delay = (ms: number) => () =>
 7. `*WithIndex` combinators under parallel pulls, and the indexed filters of
    `AsyncIterableEither`, count differently.
 8. A `*Par` fold's `limit` must be a positive integer.
-9. Replace the deprecated names before 2.0.0.
+9. `AsyncIterableOption.filter`, `filterMap` and `compact` drop values instead
+   of turning them into `None`.
+10. Replace the deprecated names before 2.0.0.
 
 ## Requirements
 
@@ -273,6 +280,23 @@ Large limits are cheap now. Up to 256 pulls start at once, and above that each
 pull that brings a value starts up to two more. In 0.6.5,
 `toArrayPar(1_000_000_000)` over three elements ran out of memory.
 
+## `AsyncIterableOption` filters drop values
+
+`filter`, `filterMap` and `compact` in `AsyncIterableOption` used to turn a
+value they rejected into `None`. Every `AsyncIterableOption` fold stops at the
+first `None`, so a fold after a filter stopped at the first rejected value.
+They now drop the value, as the filters of `AsyncIterable` and
+`AsyncIterableEither` do. A `None` already in the stream stays, and the folds
+still stop at it.
+
+| Expression                                                                               | 0.6.5 | 1.0.0    |
+| ---------------------------------------------------------------------------------------- | ----- | -------- |
+| `pipe(AIO.fromIterable([1, 2, 3, 4]), AIO.filter((n) => n % 2 === 0), AIO.toArraySeq())` | `[]`  | `[2, 4]` |
+| `pipe(AIO.fromIterable([O.some(1), O.none, O.some(3)]), AIO.compact, AIO.toArraySeq())`  | `[1]` | `[1, 3]` |
+
+To end the stream at the first rejected value, as before, map it to `None`:
+`AIO.flatMapOption((a) => (predicate(a) ? O.some(a) : O.none))`.
+
 ## Imports
 
 `package.json` now has an `exports` map. These paths resolve:
@@ -317,6 +341,29 @@ The old names still work in 1.x as aliases. They will be removed in 2.0.0.
 - The `AsyncIterableReduce` namespace at the package root.
 - `Iterable.uniqBy` and `AsyncIterable.uniqBy`: like `uniq`, but they compare
   by a key in a `Set`, so they take linear time where `uniq` takes quadratic.
+- Every module now has the same indexed forms: `mapWithIndex`,
+  `flatMapWithIndex` and `flatMapTaskWithIndex` in `AsyncIterableEither` and
+  `AsyncIterableOption`, with their `FunctorWithIndex` instances;
+  `flatMapWithIndex` in `Iterable` and `AsyncIterable`, where it takes
+  `keepOrder` like `flatMap`. In the `Either` and `Option` streams the index
+  counts `Left`s and `None`s, as the indexed filters do.
+- The `AsyncIterableOption` filters `AsyncIterableEither` already had:
+  `filterWithIndex`, `filterTask`, `filterTaskWithIndex`, `filterMapWithIndex`,
+  `filterMapTask` and `filterMapTaskWithIndex`.
+- Reduce folds next to `foldMap`: `reduceSeq`, `reducePar`,
+  `reduceWithIndexSeq` and `reduceWithIndexPar` in `AsyncIterable`,
+  `AsyncIterableEither` and `AsyncIterableOption`, and `foldMapWithIndexSeq`.
+  The `AsyncIterableEither` and `AsyncIterableOption` modules also get
+  `foldMapSeq`, `foldMapPar` and `foldMapWithIndexPar`. Like `toArray*`, they
+  stop at the first `Left` (which becomes the result) or `None`. The parallel
+  ones take `keepOrder`. A `*Par` fold takes the arguments of its `*Seq`
+  twin, then `limit` and the options.
+- `AsyncIterable`: `flatMapIO`, the `MonadTask` instance, and `fromOption` and
+  `fromEither`, which `Iterable` gets too.
+- `AsyncIterableEither`: the `Bifunctor` instance; `apFirstW`, `apSecondW`,
+  `apSW` and `bindW`; `fromIOEitherK`, `fromTaskOptionK`, `liftNullable` and
+  `liftOption`.
+- `AsyncIterableOption`: `fromNullableK`.
 - The [API reference](https://velocityzen.github.io/fp-ts-iterators/) is now a
   searchable site with light and dark themes.
 

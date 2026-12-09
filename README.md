@@ -98,12 +98,15 @@ for await (const line of AI.toAsyncGenerator(lines)) {
 
 A pipeline runs when a fold pulls it. Each fold comes in two versions:
 
-- **`*Seq`** (`toArraySeq()`, `foldMapSeq(M)`) pulls one element at a time.
-- **`*Par`** (`toArrayPar(limit)`, `foldMapPar(M, limit)`) keeps up to `limit`
-  pulls in flight. `limit` is a positive integer; anything else throws a
-  `RangeError` when the fold is made. Up to 256 pulls start at once, and above
-  that each pull that brings a value starts up to two more, so a short source
-  is pulled at most about 256 plus twice its length times, whatever the limit.
+- **`*Seq`** (`toArraySeq()`, `foldMapSeq(M)`, `reduceSeq(b, f)`) pulls one
+  element at a time.
+- **`*Par`** (`toArrayPar(limit)`, `foldMapPar(M, limit)`,
+  `reducePar(b, f, limit)`) takes its `*Seq` twin's arguments, then `limit`,
+  and keeps up to `limit` pulls in flight. `limit` is a positive integer;
+  anything else throws a `RangeError` when the fold is made. Up to 256 pulls
+  start at once, and above that each pull that brings a value starts up to two
+  more, so a short source is pulled at most about 256 plus twice its length
+  times, whatever the limit.
 
 The `AsyncIterableEither` folds stop at the first `Left` and return it in a
 `TaskEither`. The `AsyncIterableOption` folds stop at the first `None` and
@@ -126,8 +129,9 @@ const inOrder = pipe(
 - With `keepOrder`, `toArrayPar` gives the same result as `toArraySeq()` for a
   source read directly or through one-to-one combinators such as `map` and
   `flatMapTask`, and stops at the first `Left` or `None` in that order.
-  `foldMapPar(M, n, { keepOrder: true })` combines in that order too, so it
-  matches `foldMapSeq` for any monoid.
+  `foldMapPar(M, n, { keepOrder: true })` and
+  `reducePar(b, f, n, { keepOrder: true })` combine in that order too, so they
+  match `foldMapSeq` and `reduceSeq` for any monoid or reducer.
 - `flatMap` takes the same option, `flatMap(f, { keepOrder: true })`, to hand
   its values out in source order under parallel pulls. Without it, values from
   neighbouring inner iterables can interleave.
