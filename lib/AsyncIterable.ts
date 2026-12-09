@@ -567,77 +567,101 @@ export const flatMap =
   };
 
 /**
+ * Like `flatMap` for a function that returns a sync `Iterable`, without
+ * turning each one into an `AsyncIterable`. Inner iterables are read lazily,
+ * one element per pull, so they can be large or infinite. An error from the
+ * source, from `f` or from an inner iterable rejects one pull, and the
+ * stream goes on with the next element.
+ *
  * @category sequencing
  * @since 1.0.0
  */
 export const flatMapIterable =
   <A, B>(f: (a: A) => Iterable<B>) =>
   (fa: AsyncIterable<A>): AsyncIterable<B> => {
-    const buffer: B[] = [];
-    const fromBufferQueue: ((b: O.Option<B>) => void)[] = [];
+    const nextOuter = getAsyncIteratorNextTask(fa);
+    // inner iterators not yet finished, oldest first
+    const inners: Iterator<B>[] = [];
+    // errors no pull has been told about yet
+    const errors: unknown[] = [];
+    // pulls waiting for a value, oldest first
+    const waiting: {
+      resolve: (b: O.Option<B>) => void;
+      reject: (error: unknown) => void;
+    }[] = [];
+    let isOuterDone = false;
+    let reading = 0;
 
-    const nextAIFB = pipe(fa, getAsyncIteratorNextTask, TO.map(f));
-    let isNextAIFBDone = false;
-    let waitingForValues = 0; // fight against race conditions
-
-    async function toBuffer() {
-      if (!isNextAIFBDone) {
-        waitingForValues++;
-        const maybeAIB = await nextAIFB();
-        waitingForValues--;
-
-        if (O.isSome(maybeAIB)) {
-          buffer.push(...maybeAIB.value);
-        } else {
-          isNextAIFBDone = true;
-        }
-      }
-
-      if (!isNextAIFBDone && buffer.length === 0) {
-        await toBuffer();
-      }
-
-      dispatchFromBuffer();
-    }
-
-    function dispatchFromBuffer() {
-      if (buffer.length > 0) {
-        const fromTasks = fromBufferQueue.splice(0, buffer.length);
-        const values = buffer.splice(0, fromTasks.length);
-
-        pipe(
-          fromTasks,
-          A.zip(values),
-          A.map(([task, value]) => {
-            task(O.some(value));
-          }),
-        );
-      }
-
-      if (waitingForValues > 0 || buffer.length > 0) {
-        return;
-      }
-
-      const hopeless = fromBufferQueue.splice(0);
-      hopeless.forEach((task) => {
-        task(O.none);
-      });
-    }
-
-    function addToFromBufferQueue() {
-      return new Promise<O.Option<B>>((resolve) =>
-        fromBufferQueue.push(resolve),
+    function startRead() {
+      reading++;
+      nextOuter().then(
+        (maybeA) => {
+          reading--;
+          if (O.isNone(maybeA)) {
+            isOuterDone = true;
+          } else {
+            try {
+              inners.push(f(maybeA.value)[Symbol.iterator]());
+            } catch (error) {
+              errors.push(error);
+            }
+          }
+          settle();
+        },
+        (error: unknown) => {
+          reading--;
+          errors.push(error);
+          settle();
+        },
       );
     }
 
-    async function next(): Promise<O.Option<B>> {
-      if (buffer.length > 0) {
-        return O.some(buffer.shift() as B);
+    // Answers waiting pulls with errors, then with values taken from the
+    // inner iterators one at a time, keeps one outer read in flight for every
+    // pull still waiting, and answers the rest with None once nothing is left.
+    // Runs after every pull and every read, so a waiting pull never depends
+    // on a later pull to settle.
+    function settle() {
+      const failed = Math.min(waiting.length, errors.length);
+      pipe(waiting.splice(0, failed), A.zip(errors.splice(0, failed))).forEach(
+        ([pull, error]) => {
+          pull.reject(error);
+        },
+      );
+
+      while (waiting.length > 0 && inners.length > 0) {
+        let result: IteratorResult<B>;
+        try {
+          result = inners[0].next();
+        } catch (error) {
+          inners.shift();
+          waiting.shift()?.reject(error);
+          continue;
+        }
+
+        if (result.done) {
+          inners.shift();
+        } else {
+          waiting.shift()?.resolve(O.some(result.value));
+        }
       }
 
-      const fromBuffer = addToFromBufferQueue();
-      await toBuffer();
-      return fromBuffer;
+      while (!isOuterDone && reading < waiting.length) {
+        startRead();
+      }
+
+      if (isOuterDone && reading === 0) {
+        waiting.splice(0).forEach((pull) => {
+          pull.resolve(O.none);
+        });
+      }
+    }
+
+    function next(): Promise<O.Option<B>> {
+      return new Promise((resolve, reject) => {
+        waiting.push({ resolve, reject });
+        settle();
+      });
     }
 
     return {

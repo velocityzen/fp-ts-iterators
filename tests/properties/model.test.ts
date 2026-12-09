@@ -8,6 +8,7 @@ import { describe, expect, test } from "vitest";
 import * as AI from "../../lib/AsyncIterable";
 import * as AIE from "../../lib/AsyncIterableEither";
 import * as AIO from "../../lib/AsyncIterableOption";
+import { getAsyncIteratorNextTask } from "../../lib/AsyncIterableReduce";
 import {
   delaysFor,
   drawExpansion,
@@ -109,6 +110,49 @@ describe("AsyncIterable agrees with Array", () => {
       );
 
       expect(out).toStrictEqual(xs.flatMap(g));
+    }));
+
+  test("flatMapIterable reports errors and goes on, like flatMap over fromIterable", () =>
+    hegel.testAsync(async (tc) => {
+      const xs = tc.draw(values, "xs");
+      const fails = drawPredicate(tc, "fails");
+      const g = drawFunction(tc, "g");
+      const f = (a: number): Iterable<number> => {
+        if (fails(a)) {
+          throw new Error(`no ${String(a)}`);
+        }
+        return Array.from({ length: Math.abs(g(a)) % 4 }, (_, i) => a + i);
+      };
+
+      // pulls one at a time until the end, recording values and errors
+      const outcomes = async (fb: AsyncIterable<number>) => {
+        const next = getAsyncIteratorNextTask(fb);
+        const out: Array<number | string> = [];
+        for (let i = 0; i <= xs.length * 4; i++) {
+          const outcome = await next().then(
+            (b) => (O.isSome(b) ? b.value : "end"),
+            (error: unknown) => (error as Error).message,
+          );
+          out.push(outcome);
+          if (outcome === "end") {
+            break;
+          }
+        }
+        return out;
+      };
+
+      const out = await withDeadline(
+        outcomes(
+          pipe(pullSource(xs, delaysFor(tc, xs.length)), AI.flatMapIterable(f)),
+        ),
+      );
+
+      expect(out).toStrictEqual([
+        ...xs.flatMap((a): Array<number | string> =>
+          fails(a) ? [`no ${String(a)}`] : [...f(a)],
+        ),
+        "end",
+      ]);
     }));
 
   test("uniq", () =>

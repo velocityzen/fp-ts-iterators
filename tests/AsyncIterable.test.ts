@@ -855,3 +855,90 @@ describe("uniqBy (MM-1108)", () => {
     expect(values).toStrictEqual([1, 7]);
   });
 });
+
+describe("flatMapIterable (MM-1122)", () => {
+  const range = (n: number) => Array.from({ length: n }, (_, i) => i);
+  const outcome = (o: Promise<O.Option<number>>) =>
+    o.then(
+      (b) => (O.isSome(b) ? b.value : "none"),
+      (error: unknown) => (error as Error).message,
+    );
+  const boomOnOne = (n: number) => {
+    if (n === 1) {
+      throw new Error("boom");
+    }
+    return [n];
+  };
+
+  test("handles an inner iterable too large to spread", async () => {
+    const values = await pipe(
+      AI.fromIterable([0]),
+      AI.flatMapIterable(() => range(500_000)),
+      AI.toArraySeq(),
+    )();
+
+    expect(values).toHaveLength(500_000);
+  });
+
+  test("reads inner iterables lazily", async () => {
+    function* naturals() {
+      for (let i = 0; ; i++) {
+        yield i;
+      }
+    }
+    const next = getAsyncIteratorNextTask(
+      pipe(
+        AI.fromIterable([0]),
+        AI.flatMapIterable(() => naturals()),
+      ),
+    );
+
+    expect([await next(), await next(), await next()]).toStrictEqual([
+      O.some(0),
+      O.some(1),
+      O.some(2),
+    ]);
+  });
+
+  test("goes on after an error, pull by pull", async () => {
+    const next = getAsyncIteratorNextTask(
+      pipe(AI.fromIterable([1, 2, 3]), AI.flatMapIterable(boomOnOne)),
+    );
+    const out = [];
+    for (let i = 0; i < 4; i++) {
+      out.push(await outcome(next()));
+    }
+
+    expect(out).toStrictEqual(["boom", 2, 3, "none"]);
+  });
+
+  test("goes on after an error under concurrent pulls", async () => {
+    const next = getAsyncIteratorNextTask(
+      pipe(AI.fromIterable([1, 2, 3]), AI.flatMapIterable(boomOnOne)),
+    );
+
+    const out = await Promise.all(range(4).map(() => outcome(next())));
+
+    expect(out).toStrictEqual(["boom", 2, 3, "none"]);
+  });
+
+  test("rejects one pull when an inner iterable throws", async () => {
+    function* twoThenThrow() {
+      yield 1;
+      yield 2;
+      throw new Error("inner");
+    }
+    const next = getAsyncIteratorNextTask(
+      pipe(
+        AI.fromIterable([0, 1]),
+        AI.flatMapIterable((n) => (n === 0 ? twoThenThrow() : [10])),
+      ),
+    );
+    const out = [];
+    for (let i = 0; i < 5; i++) {
+      out.push(await outcome(next()));
+    }
+
+    expect(out).toStrictEqual([1, 2, "inner", 10, "none"]);
+  });
+});

@@ -956,6 +956,12 @@ Added in v1.0.0
 
 ## flatMapIterable
 
+Like `flatMap` for a function that returns a sync `Iterable`, without
+turning each one into an `AsyncIterable`. Inner iterables are read lazily,
+one element per pull, so they can be large or infinite. An error from the
+source, from `f` or from an inner iterable rejects one pull, and the
+stream goes on with the next element.
+
 **Signature**
 
 ```ts

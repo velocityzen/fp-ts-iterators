@@ -54,6 +54,13 @@ const combinators = {
     model: (xs: Array<number>) =>
       xs.flatMap((n) => Array.from({ length: n % 3 }, (_, i) => n * 10 + i)),
   },
+  flatMapIterable: {
+    apply: AI.flatMapIterable((n: number) =>
+      Array.from({ length: n % 3 }, (_, i) => n * 10 + i),
+    ),
+    model: (xs: Array<number>) =>
+      xs.flatMap((n) => Array.from({ length: n % 3 }, (_, i) => n * 10 + i)),
+  },
 };
 
 function startPull(state: PullState): void {
@@ -161,7 +168,7 @@ function deliversEveryValueOnce(name: keyof typeof combinators) {
 describe("concurrent pulls", () => {
   // flatMap used to leave the second of two pulls outstanding at the end of
   // its output waiting for a later pull (MM-1113).
-  test.each(["map", "filter", "flatMap"] as const)(
+  test.each(["map", "filter", "flatMap", "flatMapIterable"] as const)(
     "%s delivers every value exactly once",
     (name) => deliversEveryValueOnce(name),
   );
