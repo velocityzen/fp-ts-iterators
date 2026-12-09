@@ -1,20 +1,21 @@
 import * as hegel from "@hegeldev/hegel";
 import * as gs from "@hegeldev/hegel/generators";
 import * as E from "fp-ts/Either";
-import * as N from "fp-ts/number";
 import * as O from "fp-ts/Option";
 import * as T from "fp-ts/Task";
-import { pipe } from "fp-ts/function";
+import { identity, pipe } from "fp-ts/function";
 import { describe, expect, test } from "vitest";
 import * as AI from "../../lib/AsyncIterable";
 import * as AIE from "../../lib/AsyncIterableEither";
 import * as AIO from "../../lib/AsyncIterableOption";
 import { getAsyncIteratorNextTask } from "../../lib/AsyncIterableReduce";
 import {
+  Bag,
   ControlledSource,
   eagerSource,
+  elements,
   hops,
-  limits,
+  limitsFor,
   pullSource,
   sorted,
   values,
@@ -174,19 +175,29 @@ const machine: hegel.stateful.StateMachine<PullState> = {
 
 function deliversEveryValueOnce(name: keyof typeof combinators) {
   return hegel.testAsync(async (tc) => {
-    const count = tc.draw(gs.integers({ minValue: 1, maxValue: 6 }), "n");
+    const count = tc.draw(
+      gs.oneOf(
+        gs.integers({ minValue: 0, maxValue: 6 }),
+        gs.integers({ minValue: 7, maxValue: 20 }),
+      ),
+      "n",
+    );
     const xs = Array.from({ length: count }, (_, i) => i + 1);
     const source = new ControlledSource(xs);
+    // read the controlled source directly, through its iterators, or through
+    // a library layer, whose pull function the combinator calls instead
+    const throughLayer = tc.draw(gs.booleans(), "through a library layer");
     const { apply, model } = combinators[name];
     const state: PullState = {
       source,
-      output: apply(source),
+      output: apply(throughLayer ? pipe(source, AI.map(identity)) : source),
       expected: model(xs),
       pulls: [],
       delivered: [],
     };
 
-    await hegel.stateful.runAsync(tc, machine, state, { stepCount: 30 });
+    const stepCount = tc.draw(gs.sampledFrom([10, 30, 100]), "steps");
+    await hegel.stateful.runAsync(tc, machine, state, { stepCount });
     await withDeadline(drain(state), 2000);
 
     expect(sorted(state.delivered)).toStrictEqual(sorted(state.expected));
@@ -203,9 +214,18 @@ describe("concurrent pulls", () => {
 
   test("toArrayPar collects every value, whatever order pulls finish in", () =>
     hegel.testAsync(async (tc) => {
-      const count = tc.draw(gs.integers({ minValue: 0, maxValue: 6 }), "n");
-      const xs = Array.from({ length: count }, (_, i) => i + 1);
-      const limit = tc.draw(limits, "limit");
+      const count = tc.draw(
+        gs.oneOf(
+          gs.integers({ minValue: 0, maxValue: 6 }),
+          gs.integers({ minValue: 7, maxValue: 40 }),
+        ),
+        "n",
+      );
+      const xs = tc.draw(
+        gs.arrays(elements, { minSize: count, maxSize: count }),
+        "xs",
+      );
+      const limit = tc.draw(limitsFor(count), "limit");
       const source = new ControlledSource(xs);
 
       let result: Array<number> | undefined;
@@ -228,6 +248,15 @@ describe("concurrent pulls", () => {
         await hops(1);
       }
 
+      // a large limit leaves more pulls than the drawn steps answer
+      await withDeadline(
+        (async () => {
+          while (result === undefined) {
+            source.releaseAll();
+            await hops(1);
+          }
+        })(),
+      );
       await withDeadline(fold);
       expect(sorted(result ?? [])).toStrictEqual(sorted(xs));
     }));
@@ -240,7 +269,7 @@ describe("folds over sources that answer immediately", () => {
   test("toArrayPar, foldMapPar and the AIE and AIO folds agree with Array", () =>
     hegel.testAsync(async (tc) => {
       const xs = tc.draw(values, "xs");
-      const limit = tc.draw(limits, "limit");
+      const limit = tc.draw(limitsFor(xs.length), "limit");
       const delays = tc.draw(
         gs.arrays(gs.integers({ minValue: 0, maxValue: 2 }), {
           minSize: xs.length,
@@ -248,7 +277,6 @@ describe("folds over sources that answer immediately", () => {
         }),
         "delays",
       );
-      const sum = xs.reduce((a, b) => a + b, 0);
 
       expect(
         await withDeadline(
@@ -257,11 +285,11 @@ describe("folds over sources that answer immediately", () => {
       ).toStrictEqual(xs);
       expect(
         await withDeadline(
-          AI.foldMapPar(N.MonoidSum, limit)((n: number) => n)(
+          AI.foldMapPar(Bag, limit)((n: number) => [n])(
             eagerSource(xs, delays),
           )(),
         ),
-      ).toBe(sum);
+      ).toStrictEqual(sorted(xs));
       expect(
         await withDeadline(
           AIE.toArrayPar<never, number>(limit)(

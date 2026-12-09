@@ -1,5 +1,8 @@
 import type { TestCase } from "@hegeldev/hegel";
 import * as gs from "@hegeldev/hegel/generators";
+import type { Monoid } from "fp-ts/Monoid";
+import * as O from "fp-ts/Option";
+import * as AI from "../../lib/AsyncIterable";
 
 /**
  * Shared generators, sources and helpers for the property tests.
@@ -11,21 +14,112 @@ import * as gs from "@hegeldev/hegel/generators";
  * produce.
  */
 
-export const values = gs.arrays(gs.integers({ minValue: -20, maxValue: 20 }), {
-  maxSize: 8,
-});
+/**
+ * Elements: a small range, so duplicates and repeated keys are common; the
+ * whole safe-integer range; and the numbers arithmetic and equality treat
+ * specially (`-0`, `NaN`, the infinities, the safe-integer bounds).
+ */
+export const elements = gs.oneOf(
+  gs.integers({ minValue: -20, maxValue: 20 }),
+  gs.integers(),
+  gs.sampledFrom([
+    0,
+    -0,
+    1,
+    -1,
+    NaN,
+    Infinity,
+    -Infinity,
+    Number.MAX_SAFE_INTEGER,
+    Number.MIN_SAFE_INTEGER,
+  ]),
+);
 
-export const limits = gs.integers({ minValue: 1, maxValue: 6 });
+/**
+ * Sources' contents in three size bands: short ones shrink well and cover
+ * empty and single-element sources; longer ones outnumber any parallel limit
+ * and keep queues and buffers busy.
+ */
+export const values = gs.oneOf(
+  gs.arrays(elements, { maxSize: 8 }),
+  gs.arrays(elements, { minSize: 9, maxSize: 64 }),
+  gs.arrays(elements, { minSize: 65, maxSize: 300 }),
+);
 
-/** Per-element delays, counted in macrotask hops so runs stay deterministic. */
-export function delaysFor(tc: TestCase, length: number): Array<number> {
-  return tc.draw(
-    gs.arrays(gs.integers({ minValue: 0, maxValue: 3 }), {
-      minSize: length,
-      maxSize: length,
-    }),
-    "delays",
+/**
+ * Parallel limits: small ones, where pulls queue; and large ones, where every
+ * element and the end are pulled at once. Folds start `limit` pulls whatever
+ * the source's length, so the menu stops at 10,000 (MM-1170).
+ */
+export const limits = gs.oneOf(
+  gs.integers({ minValue: 1, maxValue: 6 }),
+  gs.integers({ minValue: 7, maxValue: 100 }),
+  gs.sampledFrom([256, 1000, 10_000]),
+);
+
+/**
+ * Limits around a source's length, where pulls first outnumber elements, and
+ * the menu above, up to `max`.
+ */
+export function limitsFor(length: number, max = 10_000) {
+  return gs.oneOf(
+    gs.integers({ minValue: 1, maxValue: 6 }),
+    gs.integers({ minValue: 7, maxValue: Math.min(100, max) }),
+    gs.sampledFrom([256, 1000, 10_000].filter((limit) => limit <= max)),
+    gs.sampledFrom([
+      Math.max(1, length - 1),
+      Math.max(1, length),
+      length + 1,
+      2 * length + 1,
+    ]),
   );
+}
+
+/**
+ * flatMap keeps a read in flight for every waiting pull, so under a limit L
+ * it does work in proportion to L times the elements, and keeps doing it after
+ * a fold has rejected (MM-1167). Its properties stop at 1,000 until that is
+ * fixed, so one case's leftover work can't starve the next.
+ */
+export const flatMapMaxLimit = 1000;
+
+const delayPolicies = [
+  "random",
+  "none",
+  "later elements faster",
+  "one slow element",
+] as const;
+
+/**
+ * Per-element delays, counted in macrotask hops so runs stay deterministic.
+ * The policy is drawn per test case: no delays at all, where everything
+ * settles in microtasks; independent delays; delays that shrink along the
+ * source, so parallel pulls finish in reverse order; or one slow element
+ * that the others overtake.
+ */
+export function delaysFor(tc: TestCase, length: number): Array<number> {
+  const policy = tc.draw(gs.sampledFrom(delayPolicies), "delay policy");
+  switch (policy) {
+    case "none":
+      return Array.from({ length }, () => 0);
+    case "later elements faster":
+      return Array.from({ length }, (_, i) => Math.min(length - 1 - i, 8));
+    case "one slow element": {
+      const slow = tc.draw(
+        gs.integers({ minValue: 0, maxValue: Math.max(0, length - 1) }),
+        "slow element",
+      );
+      return Array.from({ length }, (_, i) => (i === slow ? 10 : 0));
+    }
+    case "random":
+      return tc.draw(
+        gs.arrays(gs.integers({ minValue: 0, maxValue: 3 }), {
+          minSize: length,
+          maxSize: length,
+        }),
+        "delays",
+      );
+  }
 }
 
 export async function hops(count: number): Promise<void> {
@@ -133,7 +227,7 @@ export class ControlledSource<A> implements AsyncIterable<A> {
  * timeout, and a hang is this library's most common failure, so every async
  * property runs under one: a hang becomes a failure Hegel can shrink.
  */
-export function withDeadline<T>(promise: Promise<T>, ms = 500): Promise<T> {
+export function withDeadline<T>(promise: Promise<T>, ms = 2000): Promise<T> {
   let timer: NodeJS.Timeout | undefined;
 
   const deadline = new Promise<never>((_, reject) => {
@@ -178,15 +272,159 @@ export function drawPredicate(
   return predicates[tc.draw(gs.sampledFrom(names), label)];
 }
 
-/** Draws `n => an array of up to 3 values derived from n`, for flatMap. */
+/**
+ * Draws `n => an array of values derived from n`, for flatMap. The width
+ * depends on `n`, from a drawn menu, so one source mixes empty, single and
+ * wide expansions, runs of empty ones included.
+ */
 export function drawExpansion(
   tc: TestCase,
   label = "g",
 ): (n: number) => Array<number> {
-  const width = tc.draw(gs.integers({ minValue: 0, maxValue: 3 }), label);
-  return (n) => Array.from({ length: width }, (_, i) => n * 10 + i);
+  const widths = tc.draw(
+    gs.arrays(
+      gs.oneOf(
+        gs.integers({ minValue: 0, maxValue: 3 }),
+        gs.sampledFrom([0, 10]),
+      ),
+      { minSize: 1, maxSize: 4 },
+    ),
+    label,
+  );
+  return (n) => {
+    const width = widths[Math.abs(Math.trunc(n) || 0) % widths.length];
+    return Array.from({ length: width }, (_, i) => n * 10 + i);
+  };
+}
+
+/**
+ * A commutative monoid that keeps every element, so a fold over it shows each
+ * element was combined exactly once, whatever order pulls finished in. Number
+ * addition would not do: past 2^53 it rounds, and the order shows.
+ */
+export const Bag: Monoid<Array<number>> = {
+  empty: [],
+  concat: (a, b) => sorted([...a, ...b]),
+};
+
+/** A monoid whose result shows the order elements were combined in. */
+export const InOrder: Monoid<Array<number>> = {
+  empty: [],
+  concat: (a, b) => [...a, ...b],
+};
+
+/** Equality as a `Set` compares its elements: like ===, but NaN equals NaN. */
+export function sameValueZero(a: unknown, b: unknown): boolean {
+  return a === b || (Number.isNaN(a) && Number.isNaN(b));
+}
+
+// A total order on numbers, NaN and -0 included, so two sorted arrays with
+// the same elements come out identical.
+function order(n: number): number {
+  return Number.isNaN(n) ? Infinity : n;
 }
 
 export function sorted(items: ReadonlyArray<number>): Array<number> {
-  return [...items].sort((a, b) => a - b);
+  return [...items].sort(
+    (a, b) =>
+      order(a) - order(b) ||
+      Number(Number.isNaN(a)) - Number(Number.isNaN(b)) ||
+      Number(Object.is(b, -0)) - Number(Object.is(a, -0)) ||
+      0,
+  );
+}
+
+/**
+ * The shapes a source comes in, each read by a different path: hand-written
+ * protocol iterables with an async generator or a plain iterator per pull
+ * (read through their iterators), library sources (read through their pull
+ * functions), and a standard async generator through the adapter.
+ */
+const sourceKinds = [
+  "generator per pull",
+  "iterator per pull",
+  "library makeByTask",
+  "library fromIterable",
+  "fromAsyncIterable",
+] as const;
+
+export type SourceKind = (typeof sourceKinds)[number];
+
+export function drawSourceKind(tc: TestCase, label = "source"): SourceKind {
+  return tc.draw(gs.sampledFrom(sourceKinds), label);
+}
+
+export function sourceOf<A>(
+  kind: SourceKind,
+  items: ReadonlyArray<A>,
+  delays: ReadonlyArray<number> = [],
+): AsyncIterable<A> {
+  switch (kind) {
+    case "generator per pull":
+      return pullSource(items, delays);
+    case "iterator per pull":
+      return eagerSource(items, delays);
+    case "library makeByTask":
+      return AI.makeByTaskWithIndex((i) => async () => {
+        if (i >= items.length) {
+          return O.none;
+        }
+        await hops(delays[i] ?? 0);
+        return O.some(items[i]);
+      });
+    case "library fromIterable":
+      return AI.fromIterable(items);
+    case "fromAsyncIterable":
+      return AI.fromAsyncIterable(nativeSource(items, delays));
+  }
+}
+
+/**
+ * Draws one source shape for a test case, and gives a function that builds a
+ * source of that shape, without delays, for any contents.
+ */
+export function drawSources(
+  tc: TestCase,
+  label = "sources",
+): <A>(items: ReadonlyArray<A>) => AsyncIterable<A> {
+  const kind = drawSourceKind(tc, label);
+  return (items) => sourceOf(kind, items);
+}
+
+/** A source of `items` in a drawn shape, with drawn delays. */
+export function drawSource<A>(
+  tc: TestCase,
+  items: ReadonlyArray<A>,
+  label = "source",
+): AsyncIterable<A> {
+  return sourceOf(
+    drawSourceKind(tc, label),
+    items,
+    delaysFor(tc, items.length),
+  );
+}
+
+/**
+ * A pull-protocol source whose pulls at `failAt` positions throw, and whose
+ * other pulls go on with the next element.
+ */
+export function failingSource<A>(
+  items: ReadonlyArray<A>,
+  failAt: ReadonlySet<number>,
+  delays: ReadonlyArray<number> = [],
+): AsyncIterable<A> {
+  let cursor = 0;
+
+  return {
+    async *[Symbol.asyncIterator]() {
+      const index = cursor++;
+      await hops(delays[index] ?? 0);
+      if (failAt.has(index)) {
+        throw new Error(`failed at ${index}`);
+      }
+      if (index < items.length) {
+        yield items[index];
+      }
+    },
+  };
 }

@@ -651,6 +651,12 @@ Added in v0.7.0
 
 ## foldMapPar
 
+Pulls up to `limit` elements at a time and combines them as their pulls
+finish, which with a limit above 1 need not be source order. The result is
+[`foldMapSeq`](#foldmapseq)'s only when `M.concat` is commutative. Number
+addition is not quite: past `Number.MAX_SAFE_INTEGER` it rounds, and the
+order can show in the sum.
+
 **Signature**
 
 ```ts
@@ -673,6 +679,11 @@ export declare const foldMapSeq: <M>(M: Monoid<M>) => <A>(f: (a: A) => M) => (fa
 Added in v1.0.0
 
 ## foldMapWithIndexPar
+
+Pulls up to `limit` elements at a time and combines them as their pulls
+finish, as [`foldMapPar`](#foldmappar) does: the result is the sequential
+fold's only when `M.concat` is commutative. The index is the element's
+position in the source.
 
 **Signature**
 

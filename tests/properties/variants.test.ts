@@ -12,10 +12,12 @@ import {
   delaysFor,
   drawFunction,
   drawPredicate,
+  drawSource,
+  drawSourceKind,
   hops,
-  limits,
-  pullSource,
+  limitsFor,
   sorted,
+  sourceOf,
   values,
   withDeadline,
 } from "./support";
@@ -124,7 +126,7 @@ describe("AsyncIterable variants agree with Array", () => {
       const { apply, model } = variants(drawFunction(tc), drawPredicate(tc))[
         name
       ];
-      const source = pullSource(xs, delaysFor(tc, xs.length));
+      const source = drawSource(tc, xs);
 
       const out = await withDeadline(pipe(source, apply, AI.toArraySeq())());
 
@@ -141,8 +143,8 @@ describe("AsyncIterable variants agree with Array", () => {
         drawFunction(tc),
         drawPredicate(tc),
       )[name];
-      const limit = tc.draw(limits, "limit");
-      const source = pullSource(xs, delaysFor(tc, xs.length));
+      const limit = tc.draw(limitsFor(xs.length), "limit");
+      const source = drawSource(tc, xs);
 
       const out = await withDeadline(
         pipe(source, apply, AI.toArrayPar(limit))(),
@@ -161,7 +163,10 @@ describe("AsyncIterable variants agree with Array", () => {
 });
 
 describe("constructors from tasks agree with Array", () => {
-  const counts = gs.integers({ minValue: 0, maxValue: 8 });
+  const counts = gs.oneOf(
+    gs.integers({ minValue: 0, maxValue: 8 }),
+    gs.integers({ minValue: 9, maxValue: 300 }),
+  );
 
   const constructors = {
     makeByTaskWithIndex: (n: number, f: (n: number) => number) =>
@@ -185,7 +190,7 @@ describe("constructors from tasks agree with Array", () => {
       hegel.testAsync(async (tc) => {
         const n = tc.draw(counts, "n");
         const f = drawFunction(tc);
-        const limit = tc.draw(limits, "limit");
+        const limit = tc.draw(limitsFor(n), "limit");
         const expected = Array.from({ length: n }, (_, i) => f(i));
 
         expect(
@@ -370,18 +375,19 @@ function liftedProperties<F>(
             drawFunction(tc),
             drawPredicate(tc),
           )[name];
-          const limit = tc.draw(limits, "limit");
+          const limit = tc.draw(limitsFor(xs.length), "limit");
+          const kind = drawSourceKind(tc);
           const delays = delaysFor(tc, xs.length);
           const expected = model(xs);
 
           expect(
             await withDeadline(
-              pipe(pullSource(xs, delays), apply, AI.toArraySeq())(),
+              pipe(sourceOf(kind, xs, delays), apply, AI.toArraySeq())(),
             ),
           ).toStrictEqual(expected);
 
           const par = await withDeadline(
-            pipe(pullSource(xs, delays), apply, AI.toArrayPar(limit))(),
+            pipe(sourceOf(kind, xs, delays), apply, AI.toArrayPar(limit))(),
           );
           if (oneToOne) {
             expect(par).toStrictEqual(expected);

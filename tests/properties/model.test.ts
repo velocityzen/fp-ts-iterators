@@ -10,14 +10,21 @@ import * as AIE from "../../lib/AsyncIterableEither";
 import * as AIO from "../../lib/AsyncIterableOption";
 import { getAsyncIteratorNextTask } from "../../lib/AsyncIterableReduce";
 import {
+  Bag,
   delaysFor,
   drawExpansion,
   drawFunction,
   drawPredicate,
+  drawSource,
+  drawSourceKind,
+  flatMapMaxLimit,
   hops,
-  limits,
+  InOrder,
+  limitsFor,
   pullSource,
+  sameValueZero,
   sorted,
+  sourceOf,
   values,
   withDeadline,
 } from "./support";
@@ -29,7 +36,7 @@ describe("AsyncIterable agrees with Array", () => {
     hegel.testAsync(async (tc) => {
       const xs = tc.draw(values, "xs");
       const f = drawFunction(tc);
-      const source = pullSource(xs, delaysFor(tc, xs.length));
+      const source = drawSource(tc, xs);
 
       const out = await withDeadline(
         pipe(source, AI.map(f), AI.toArraySeq())(),
@@ -42,7 +49,7 @@ describe("AsyncIterable agrees with Array", () => {
     hegel.testAsync(async (tc) => {
       const xs = tc.draw(values, "xs");
       const f = (i: number, a: number) => i * 100 + a;
-      const source = pullSource(xs, delaysFor(tc, xs.length));
+      const source = drawSource(tc, xs);
 
       const out = await withDeadline(
         pipe(source, AI.mapWithIndex(f), AI.toArraySeq())(),
@@ -55,7 +62,7 @@ describe("AsyncIterable agrees with Array", () => {
     hegel.testAsync(async (tc) => {
       const xs = tc.draw(values, "xs");
       const p = drawPredicate(tc);
-      const source = pullSource(xs, delaysFor(tc, xs.length));
+      const source = drawSource(tc, xs);
 
       const out = await withDeadline(
         pipe(source, AI.filter(p), AI.toArraySeq())(),
@@ -69,7 +76,7 @@ describe("AsyncIterable agrees with Array", () => {
       const xs = tc.draw(values, "xs");
       const p = drawPredicate(tc);
       const f = drawFunction(tc);
-      const source = pullSource(xs, delaysFor(tc, xs.length));
+      const source = drawSource(tc, xs);
 
       const out = await withDeadline(
         pipe(
@@ -86,12 +93,13 @@ describe("AsyncIterable agrees with Array", () => {
     hegel.testAsync(async (tc) => {
       const xs = tc.draw(values, "xs");
       const g = drawExpansion(tc);
-      const source = pullSource(xs, delaysFor(tc, xs.length));
+      const inner = drawSourceKind(tc, "inner source");
+      const source = drawSource(tc, xs);
 
       const out = await withDeadline(
         pipe(
           source,
-          AI.flatMap((a: number) => pullSource(g(a))),
+          AI.flatMap((a: number) => sourceOf(inner, g(a))),
           AI.toArraySeq(),
         )(),
       );
@@ -103,7 +111,7 @@ describe("AsyncIterable agrees with Array", () => {
     hegel.testAsync(async (tc) => {
       const xs = tc.draw(values, "xs");
       const g = drawExpansion(tc);
-      const source = pullSource(xs, delaysFor(tc, xs.length));
+      const source = drawSource(tc, xs);
 
       const out = await withDeadline(
         pipe(source, AI.flatMapIterable(g), AI.toArraySeq())(),
@@ -142,9 +150,7 @@ describe("AsyncIterable agrees with Array", () => {
       };
 
       const out = await withDeadline(
-        outcomes(
-          pipe(pullSource(xs, delaysFor(tc, xs.length)), AI.flatMapIterable(f)),
-        ),
+        outcomes(pipe(drawSource(tc, xs), AI.flatMapIterable(f))),
       );
 
       expect(out).toStrictEqual([
@@ -158,27 +164,33 @@ describe("AsyncIterable agrees with Array", () => {
   test("uniq", () =>
     hegel.testAsync(async (tc) => {
       const xs = tc.draw(values, "xs");
-      const source = pullSource(xs, delaysFor(tc, xs.length));
+      const source = drawSource(tc, xs);
 
       const out = await withDeadline(
         pipe(source, AI.uniq(N.Eq), AI.toArraySeq())(),
       );
 
-      expect(out).toStrictEqual([...new Set(xs)]);
+      // N.Eq is ===: -0 and 0 are duplicates, and NaN is never one
+      expect(out).toStrictEqual(
+        xs.filter((x, i) => !xs.slice(0, i).some((y) => N.Eq.equals(y, x))),
+      );
     }));
 
   test("uniqBy keeps the first element with each key", () =>
     hegel.testAsync(async (tc) => {
       const xs = tc.draw(values, "xs");
       const f = drawFunction(tc);
-      const source = pullSource(xs, delaysFor(tc, xs.length));
+      const source = drawSource(tc, xs);
 
       const out = await withDeadline(
         pipe(source, AI.uniqBy(f), AI.toArraySeq())(),
       );
 
+      // keys compare as a Set compares them: NaN is a duplicate of NaN
       expect(out).toStrictEqual(
-        xs.filter((x, i) => xs.findIndex((y) => f(y) === f(x)) === i),
+        xs.filter(
+          (x, i) => !xs.slice(0, i).some((y) => sameValueZero(f(y), f(x))),
+        ),
       );
     }));
 
@@ -186,8 +198,8 @@ describe("AsyncIterable agrees with Array", () => {
     hegel.testAsync(async (tc) => {
       const xs = tc.draw(values, "xs");
       const f = drawFunction(tc);
-      const limit = tc.draw(limits, "limit");
-      const source = pullSource(xs, delaysFor(tc, xs.length));
+      const limit = tc.draw(limitsFor(xs.length), "limit");
+      const source = drawSource(tc, xs);
 
       const out = await withDeadline(
         pipe(source, AI.uniqBy(f), AI.toArrayPar(limit))(),
@@ -203,14 +215,34 @@ describe("AsyncIterable agrees with Array", () => {
     hegel.testAsync(async (tc) => {
       const xs = tc.draw(values, "xs");
       const f = drawFunction(tc);
-      const limit = tc.draw(limits, "limit");
-      const source = pullSource(xs, delaysFor(tc, xs.length));
+      const limit = tc.draw(limitsFor(xs.length), "limit");
+      const source = drawSource(tc, xs);
 
       const out = await withDeadline(
-        pipe(source, AI.foldMapPar(N.MonoidSum, limit)(f))(),
+        pipe(
+          source,
+          AI.foldMapPar(Bag, limit)((n: number) => [f(n)]),
+        )(),
       );
 
-      expect(out).toBe(xs.map(f).reduce((a, b) => a + b, 0));
+      // combined in the order pulls finish: a commutative monoid's result
+      expect(out).toStrictEqual(sorted(xs.map(f)));
+    }));
+
+  test("foldMapSeq combines in source order, for any monoid", () =>
+    hegel.testAsync(async (tc) => {
+      const xs = tc.draw(values, "xs");
+      const f = drawFunction(tc);
+      const source = drawSource(tc, xs);
+
+      const out = await withDeadline(
+        pipe(
+          source,
+          AI.foldMapSeq(InOrder)((n: number) => [f(n)]),
+        )(),
+      );
+
+      expect(out).toStrictEqual(xs.map(f));
     }));
 });
 
@@ -218,8 +250,8 @@ describe("parallel folds collect every element", () => {
   test("toArrayPar, ignoring order", () =>
     hegel.testAsync(async (tc) => {
       const xs = tc.draw(values, "xs");
-      const limit = tc.draw(limits, "limit");
-      const source = pullSource(xs, delaysFor(tc, xs.length));
+      const limit = tc.draw(limitsFor(xs.length), "limit");
+      const source = drawSource(tc, xs);
 
       const out = await withDeadline(pipe(source, AI.toArrayPar(limit))());
 
@@ -230,8 +262,8 @@ describe("parallel folds collect every element", () => {
     hegel.testAsync(async (tc) => {
       const xs = tc.draw(values, "xs");
       const p = drawPredicate(tc);
-      const limit = tc.draw(limits, "limit");
-      const source = pullSource(xs, delaysFor(tc, xs.length));
+      const limit = tc.draw(limitsFor(xs.length), "limit");
+      const source = drawSource(tc, xs);
 
       const out = await withDeadline(
         pipe(source, AI.filter(p), AI.toArrayPar(limit))(),
@@ -244,13 +276,14 @@ describe("parallel folds collect every element", () => {
     hegel.testAsync(async (tc) => {
       const xs = tc.draw(values, "xs");
       const g = drawExpansion(tc);
-      const limit = tc.draw(limits, "limit");
-      const source = pullSource(xs, delaysFor(tc, xs.length));
+      const inner = drawSourceKind(tc, "inner source");
+      const limit = tc.draw(limitsFor(xs.length, flatMapMaxLimit), "limit");
+      const source = drawSource(tc, xs);
 
       const out = await withDeadline(
         pipe(
           source,
-          AI.flatMap((a: number) => pullSource(g(a))),
+          AI.flatMap((a: number) => sourceOf(inner, g(a))),
           AI.toArrayPar(limit),
         )(),
       );
@@ -278,8 +311,8 @@ describe("parallel folds collect every element", () => {
   test("toArrayPar keeps source order", () =>
     hegel.testAsync(async (tc) => {
       const xs = tc.draw(values, "xs");
-      const limit = tc.draw(limits, "limit");
-      const source = pullSource(xs, delaysFor(tc, xs.length));
+      const limit = tc.draw(limitsFor(xs.length), "limit");
+      const source = drawSource(tc, xs);
 
       const out = await withDeadline(pipe(source, AI.toArrayPar(limit))());
 
@@ -289,13 +322,13 @@ describe("parallel folds collect every element", () => {
   test("toArrayPar keeps source order when tasks finish out of order", () =>
     hegel.testAsync(async (tc) => {
       const xs = tc.draw(values, "xs");
-      const limit = tc.draw(limits, "limit");
+      const limit = tc.draw(limitsFor(xs.length), "limit");
       const f = drawFunction(tc);
       const taskDelays = delaysFor(tc, xs.length);
 
       const out = await withDeadline(
         pipe(
-          pullSource(xs),
+          drawSource(tc, xs),
           AI.mapWithIndex((i, n: number) => [i, n] as const),
           AI.flatMapTask(([i, n]) => async () => {
             await hops(taskDelays[i] ?? 0);
@@ -321,7 +354,7 @@ describe("AsyncIterableEither stops at the first Left", () => {
       const items = xs.map((n, i): E.Either<string, number> =>
         lefts[i] ? E.left(`e${i}`) : E.right(n),
       );
-      const source = pullSource(items, delaysFor(tc, items.length));
+      const source = drawSource(tc, items);
 
       const out = await withDeadline(
         pipe(source, AIE.map(f), AIE.toArraySeq())(),
@@ -340,11 +373,11 @@ describe("AsyncIterableEither stops at the first Left", () => {
         gs.arrays(gs.booleans(), { minSize: xs.length, maxSize: xs.length }),
         "lefts",
       );
-      const limit = tc.draw(limits, "limit");
+      const limit = tc.draw(limitsFor(xs.length), "limit");
       const items = xs.map((n, i): E.Either<string, number> =>
         lefts[i] ? E.left(`e${String(i)}`) : E.right(n),
       );
-      const source = pullSource(items, delaysFor(tc, items.length));
+      const source = drawSource(tc, items);
 
       const out = await withDeadline(pipe(source, AIE.toArrayPar(limit))());
 
@@ -362,7 +395,7 @@ describe("AsyncIterableOption stops at the first None", () => {
       );
       const f = drawFunction(tc);
       const items = xs.map((n, i) => (nones[i] ? O.none : O.some(n)));
-      const source = pullSource(items, delaysFor(tc, items.length));
+      const source = drawSource(tc, items);
 
       const out = await withDeadline(
         pipe(source, AIO.map(f), AIO.toArraySeq())(),
@@ -381,9 +414,9 @@ describe("AsyncIterableOption stops at the first None", () => {
         gs.arrays(gs.booleans(), { minSize: xs.length, maxSize: xs.length }),
         "nones",
       );
-      const limit = tc.draw(limits, "limit");
+      const limit = tc.draw(limitsFor(xs.length), "limit");
       const items = xs.map((n, i) => (nones[i] ? O.none : O.some(n)));
-      const source = pullSource(items, delaysFor(tc, items.length));
+      const source = drawSource(tc, items);
 
       const out = await withDeadline(pipe(source, AIO.toArrayPar(limit))());
 

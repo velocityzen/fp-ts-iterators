@@ -3,7 +3,7 @@ import * as gs from "@hegeldev/hegel/generators";
 import { pipe } from "fp-ts/function";
 import { expect, test } from "vitest";
 import * as AI from "../../lib/AsyncIterable";
-import { delaysFor, pullSource, sorted, values, withDeadline } from "./support";
+import { drawSource, sorted, values, withDeadline } from "./support";
 
 // Property 5 of MM-1101: any limit either is rejected up front with a
 // RangeError, or is a positive integer and the fold collects every element.
@@ -24,7 +24,7 @@ test("a parallel fold rejects a bad limit or collects every element", () =>
       return;
     }
 
-    const source = pullSource(xs, delaysFor(tc, xs.length));
+    const source = drawSource(tc, xs);
     const out = await withDeadline(pipe(source, AI.toArrayPar(limit))());
 
     expect(sorted(out)).toStrictEqual(sorted(xs));

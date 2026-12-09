@@ -1172,6 +1172,11 @@ export function toArraySeq<A>() {
 }
 
 /**
+ * Pulls up to `limit` elements at a time and combines them as their pulls
+ * finish, as [`foldMapPar`](#foldmappar) does: the result is the sequential
+ * fold's only when `M.concat` is commutative. The index is the element's
+ * position in the source.
+ *
  * @category folding
  * @since 1.0.0
  */
@@ -1190,6 +1195,12 @@ export const foldMapWithIndexPar =
     );
 
 /**
+ * Pulls up to `limit` elements at a time and combines them as their pulls
+ * finish, which with a limit above 1 need not be source order. The result is
+ * [`foldMapSeq`](#foldmapseq)'s only when `M.concat` is commutative. Number
+ * addition is not quite: past `Number.MAX_SAFE_INTEGER` it rounds, and the
+ * order can show in the sum.
+ *
  * @category folding
  * @since 1.0.0
  */
