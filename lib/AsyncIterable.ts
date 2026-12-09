@@ -185,6 +185,7 @@ export const fromIterable: <A>(fa: Iterable<A>) => AsyncIterable<A> = (fa) =>
       return next.done === true ? O.none : O.some(next.value);
     });
   });
+
 /**
  * Converts a standard async iterable, such as an async generator, a Node
  * stream or another library's iterable, into one this library can pull.
@@ -258,6 +259,7 @@ export const fromLazyArg: <A>(fa: LazyArg<A>) => AsyncIterable<A> = (fa) =>
       return O.some(fa());
     });
   });
+
 /**
  * @category conversions
  * @since 1.0.0
@@ -282,6 +284,7 @@ export const fromTask: <A>(fa: T.Task<A>) => AsyncIterable<A> = (fa) =>
       return O.some(await fa());
     });
   });
+
 /**
  * Every consumer built from it (a combinator or a fold) gets its own copy,
  * so one such source can start any number of pipelines.

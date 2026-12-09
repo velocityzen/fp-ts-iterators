@@ -27,6 +27,41 @@ import {
 // AI.fromAsyncIterable or AI.fromAsyncGenerator, and go out through
 // AI.toAsyncGenerator.
 
+// A standard async iterator written by hand. Unlike an async generator it
+// does not queue its own `next()` calls, so it can count the ones that overlap.
+// It fails at `failAt`, if given.
+function handWritten(
+  items: ReadonlyArray<number>,
+  delays: ReadonlyArray<number>,
+  failAt = Infinity,
+) {
+  const stats = { calls: 0, pending: 0, maxPending: 0 };
+  let cursor = 0;
+  const iterator: AsyncIterator<number> = {
+    async next(): Promise<IteratorResult<number>> {
+      stats.calls++;
+      stats.pending++;
+      stats.maxPending = Math.max(stats.maxPending, stats.pending);
+      try {
+        const index = cursor++;
+        await hops(delays[index] ?? 0);
+        if (index === failAt) {
+          throw new Error("boom");
+        }
+        return index < items.length
+          ? { done: false, value: items[index] }
+          : { done: true, value: undefined };
+      } finally {
+        stats.pending--;
+      }
+    },
+  };
+  const iterable: AsyncIterable<number> = {
+    [Symbol.asyncIterator]: () => iterator,
+  };
+  return { iterable, stats };
+}
+
 async function collect<A>(iterable: AsyncIterable<A>): Promise<Array<A>> {
   const out: Array<A> = [];
   for await (const a of iterable) {
@@ -86,6 +121,53 @@ describe("standard async iterables (MM-1094)", () => {
       );
 
       expect(sorted(out)).toStrictEqual(sorted(xs.map(f)));
+    }));
+
+  test("fromAsyncIterable never overlaps next() calls, however many pulls are in flight", () =>
+    hegel.testAsync(async (tc) => {
+      const xs = tc.draw(values, "xs");
+      const f = drawFunction(tc);
+      const limit = tc.draw(limits, "limit");
+      const { iterable, stats } = handWritten(xs, delaysFor(tc, xs.length));
+
+      const out = await withDeadline(
+        pipe(iterable, AI.fromAsyncIterable, AI.map(f), AI.toArrayPar(limit))(),
+      );
+
+      // each pull takes the next element in the order pulls started
+      expect(out).toStrictEqual(xs.map(f));
+      expect(stats.maxPending).toBe(1);
+    }));
+
+  test("fromAsyncIterable stops reading a standard iterator once it fails", () =>
+    hegel.testAsync(async (tc) => {
+      const xs = tc.draw(values, "xs");
+      const failAt = tc.draw(
+        gs.integers({ minValue: 0, maxValue: xs.length }),
+        "failAt",
+      );
+      const limit = tc.draw(limits, "limit");
+      const { iterable, stats } = handWritten(
+        xs,
+        delaysFor(tc, xs.length + 1),
+        failAt,
+      );
+
+      const out = await withDeadline(
+        pipe(
+          iterable,
+          AI.fromAsyncIterable,
+          AIE.tryCatch(() => "failed"),
+          AI.toArrayPar(limit),
+        )(),
+      );
+
+      expect(out).toStrictEqual([
+        ...xs.slice(0, failAt).map((x) => E.right(x)),
+        E.left("failed"),
+      ]);
+      expect(stats.calls).toBe(failAt + 1);
+      expect(stats.maxPending).toBe(1);
     }));
 
   test("fromAsyncIterable reads a re-iterable object once", () =>

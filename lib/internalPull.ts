@@ -14,10 +14,13 @@ export function fromAsyncIterator<A>(
 ): AsyncIterable<A> {
   let iterator: AsyncIterator<A> | undefined;
   let isDone = false;
-  let last: Promise<unknown> = Promise.resolve();
+  // pulls whose read has not finished yet
+  let reading = 0;
+  // the latest pull's read
+  let last: Promise<O.Option<A>> = Promise.resolve(O.none);
 
-  function pull(): Promise<O.Option<A>> {
-    const result = last.then(async (): Promise<O.Option<A>> => {
+  async function read(): Promise<O.Option<A>> {
+    try {
       if (isDone) {
         return O.none;
       }
@@ -35,10 +38,17 @@ export function fromAsyncIterator<A>(
         isDone = true;
         throw error;
       }
-    });
+    } finally {
+      reading--;
+    }
+  }
 
-    // the next pull waits for this one, whether it fails or not
-    last = result.catch(() => undefined);
+  function pull(): Promise<O.Option<A>> {
+    // with no read in flight, read now; otherwise once the latest one
+    // finishes, whether it fails or not
+    reading++;
+    const result = reading === 1 ? read() : last.then(read, read);
+    last = result;
     return result;
   }
 
