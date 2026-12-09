@@ -1,23 +1,6 @@
 import { LazyArg } from "fp-ts/lib/function.js";
 import * as O from "fp-ts/lib/Option.js";
-import { restart } from "./internalRestart.js";
-
-/**
- * Builds an iterable in this library's protocol from a function that gives
- * the generator for one pull: each `[Symbol.asyncIterator]()` call runs `next`
- * once, and the generator it returns yields that pull's element, if any.
- *
- * @internal
- */
-export function pullEach<A>(
-  next: LazyArg<AsyncGenerator<A>>,
-): AsyncIterable<A> {
-  return {
-    async *[Symbol.asyncIterator]() {
-      yield* next();
-    },
-  };
-}
+import { consume, fromPull } from "./internalProtocol.js";
 
 /**
  * Pulls a standard async iterator one element per pull. Calls to `next()` are
@@ -59,29 +42,7 @@ export function fromAsyncIterator<A>(
     return result;
   }
 
-  return {
-    async *[Symbol.asyncIterator]() {
-      const a = await pull();
-      if (O.isSome(a)) {
-        yield a.value;
-      }
-    },
-  };
-}
-
-/**
- * Reads one element of a source in this library's protocol.
- *
- * @internal
- */
-export async function readOne<A>(
-  source: AsyncIterable<A>,
-): Promise<O.Option<A>> {
-  for await (const a of source) {
-    return O.some(a);
-  }
-
-  return O.none;
+  return fromPull(pull);
 }
 
 /**
@@ -104,34 +65,24 @@ export function pullFilterMap<A, B>(
   onEnd?: () => O.Option<B> | Promise<O.Option<B>>,
 ): AsyncIterable<B> {
   // a new consumer: restart the source once, then share it between pulls
-  const source = restart(fa);
+  const pull = consume(fa);
   let i = 0;
 
-  return {
-    async *[Symbol.asyncIterator]() {
-      for (;;) {
-        // the element's position in the source: this read starts now
-        const index = i++;
-        const maybeA = await readOne(source);
+  return fromPull(async () => {
+    for (;;) {
+      // the element's position in the source: this read starts now
+      const index = i++;
+      const maybeA = await pull();
 
-        if (O.isNone(maybeA)) {
-          if (onEnd) {
-            const end = onEnd();
-            const maybeB = end instanceof Promise ? await end : end;
-            if (O.isSome(maybeB)) {
-              yield maybeB.value;
-            }
-          }
-          return;
-        }
-
-        const result = step(index, maybeA.value);
-        const maybeB = result instanceof Promise ? await result : result;
-        if (O.isSome(maybeB)) {
-          yield maybeB.value;
-          return;
-        }
+      if (O.isNone(maybeA)) {
+        return onEnd ? onEnd() : O.none;
       }
-    },
-  };
+
+      const result = step(index, maybeA.value);
+      const maybeB = result instanceof Promise ? await result : result;
+      if (O.isSome(maybeB)) {
+        return maybeB;
+      }
+    }
+  });
 }

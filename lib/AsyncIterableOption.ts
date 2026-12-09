@@ -57,7 +57,7 @@ import { collectLimited } from "./internalReduce.js";
 import * as I from "./Iterable.js";
 import { asUnit as asUnit_, as as as_, dual, tap as tap_ } from "./internal.js";
 import { flatMap as flatMap_ } from "./internalOption.js";
-import { restart } from "./internalRestart.js";
+import { consume, fromPull } from "./internalProtocol.js";
 import { TaskOption } from "fp-ts/lib/TaskOption.js";
 
 /**
@@ -357,19 +357,14 @@ export const fromNullable: <A>(a: A) => AsyncIterableOption<NonNullable<A>> =
  * @since 1.0.0
  */
 export function tryCatch<A>(fa: AsyncIterable<A>): AsyncIterableOption<A> {
-  const source = restart(fa);
+  const pull = consume(fa);
 
-  return {
-    async *[Symbol.asyncIterator]() {
-      try {
-        for await (const a of source) {
-          yield O.some(a);
-        }
-      } catch (_e: unknown) {
-        yield O.none;
-      }
-    },
-  };
+  return fromPull(() =>
+    pull().then(
+      (maybeA) => (O.isSome(maybeA) ? O.some(O.some(maybeA.value)) : O.none),
+      () => O.some(O.none),
+    ),
+  );
 }
 
 /**
@@ -429,14 +424,16 @@ export const flatMapIterable =
 export const flatMapEither =
   <E, A, B>(f: (a: A) => Either<E, B>) =>
   (fa: AsyncIterableOption<A>): AsyncIterableOption<B> => {
-    const source = restart(fa);
-    return {
-      async *[Symbol.asyncIterator]() {
-        for await (const a of source) {
-          yield pipe(a, O.flatMap(flow(f, O.fromEither)));
-        }
-      },
-    };
+    const pull = consume(fa);
+    return fromPull(async () => {
+      const maybeA = await pull();
+      if (O.isNone(maybeA)) {
+        return O.none;
+      }
+
+      const a = maybeA.value;
+      return O.some(pipe(a, O.flatMap(flow(f, O.fromEither))));
+    });
   };
 
 /**
@@ -446,14 +443,16 @@ export const flatMapEither =
 export const flatMapOption =
   <A, B>(f: (a: A) => Option<B>) =>
   (fa: AsyncIterableOption<A>): AsyncIterableOption<B> => {
-    const source = restart(fa);
-    return {
-      async *[Symbol.asyncIterator]() {
-        for await (const a of source) {
-          yield pipe(a, O.flatMap(f));
-        }
-      },
-    };
+    const pull = consume(fa);
+    return fromPull(async () => {
+      const maybeA = await pull();
+      if (O.isNone(maybeA)) {
+        return O.none;
+      }
+
+      const a = maybeA.value;
+      return O.some(pipe(a, O.flatMap(f)));
+    });
   };
 
 /**
@@ -463,14 +462,16 @@ export const flatMapOption =
 export const flatMapTask =
   <A, B>(f: (a: A) => T.Task<B>) =>
   (fa: AsyncIterableOption<A>): AsyncIterableOption<B> => {
-    const source = restart(fa);
-    return {
-      async *[Symbol.asyncIterator]() {
-        for await (const a of source) {
-          yield O.isNone(a) ? a : O.some(await f(a.value)());
-        }
-      },
-    };
+    const pull = consume(fa);
+    return fromPull(async () => {
+      const maybeA = await pull();
+      if (O.isNone(maybeA)) {
+        return O.none;
+      }
+
+      const a = maybeA.value;
+      return O.some(O.isNone(a) ? a : O.some(await f(a.value)()));
+    });
   };
 
 /**
@@ -480,14 +481,16 @@ export const flatMapTask =
 export const flatMapTaskEither =
   <E, A, B>(f: (a: A) => TE.TaskEither<E, B>) =>
   (fa: AsyncIterableOption<A>): AsyncIterableOption<B> => {
-    const source = restart(fa);
-    return {
-      async *[Symbol.asyncIterator]() {
-        for await (const a of source) {
-          yield O.isNone(a) ? a : O.fromEither(await f(a.value)());
-        }
-      },
-    };
+    const pull = consume(fa);
+    return fromPull(async () => {
+      const maybeA = await pull();
+      if (O.isNone(maybeA)) {
+        return O.none;
+      }
+
+      const a = maybeA.value;
+      return O.some(O.isNone(a) ? a : O.fromEither(await f(a.value)()));
+    });
   };
 
 /**
@@ -497,14 +500,16 @@ export const flatMapTaskEither =
 export const flatMapTaskOption =
   <A, B>(f: (a: A) => TO.TaskOption<B>) =>
   (fa: AsyncIterableOption<A>): AsyncIterableOption<B> => {
-    const source = restart(fa);
-    return {
-      async *[Symbol.asyncIterator]() {
-        for await (const a of source) {
-          yield O.isNone(a) ? a : await f(a.value)();
-        }
-      },
-    };
+    const pull = consume(fa);
+    return fromPull(async () => {
+      const maybeA = await pull();
+      if (O.isNone(maybeA)) {
+        return O.none;
+      }
+
+      const a = maybeA.value;
+      return O.some(O.isNone(a) ? a : await f(a.value)());
+    });
   };
 
 /**

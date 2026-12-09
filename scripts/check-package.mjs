@@ -32,6 +32,27 @@ if (JSON.stringify(values) !== "[2,4,6]") {
   throw new Error(`unexpected result ${JSON.stringify(values)}`);
 }
 
+// iterables cross between the builds: a CommonJS source in an ESM pipeline,
+// and the other way round
+{
+  const cjs = require("fp-ts-iterators").AsyncIterable;
+  for (const [from, into] of [
+    [cjs, AI],
+    [AI, cjs],
+  ]) {
+    const crossed = await into.toArraySeq()(
+      into.map((n) => n + 1)(
+        from.filter((n) => n > 1)(from.fromIterable([1, 2, 3])),
+      ),
+    )();
+    if (JSON.stringify(crossed) !== "[3,4]") {
+      throw new Error(
+        `unexpected result across builds ${JSON.stringify(crossed)}`,
+      );
+    }
+  }
+}
+
 // the root exports every module as a namespace, AsyncIterableReduce included
 for (const root of [
   await import("fp-ts-iterators"),

@@ -47,15 +47,15 @@ import {
   identity,
   pipe,
 } from "fp-ts/lib/function.js";
-import * as AG from "./AsyncGenerator.js";
+import * as G from "./Generator.js";
 import {
   getAsyncIteratorNextTask,
   collectLimited,
   reduceUntilWithIndexLimitedLazy,
 } from "./internalReduce.js";
 import * as I from "./Iterable.js";
-import { fromAsyncIterator, pullEach, pullFilterMap } from "./internalPull.js";
-import { restart, restartable } from "./internalRestart.js";
+import { consume, fromPull, restartable } from "./internalProtocol.js";
+import { fromAsyncIterator, pullFilterMap } from "./internalPull.js";
 import { asUnit as asUnit_, as as as_, dual, tap as tap_ } from "./internal.js";
 
 /**
@@ -88,15 +88,7 @@ export const makeByWithIndex = <A>(
   f: (i: number) => O.Option<A>,
 ): AsyncIterable<A> => {
   let i = 0;
-
-  return {
-    async *[Symbol.asyncIterator]() {
-      const el = f(i++);
-      if (O.isSome(el)) {
-        yield el.value;
-      }
-    },
-  };
+  return fromPull(async () => f(i++));
 };
 
 /**
@@ -118,15 +110,7 @@ export const makeByTaskWithIndex = <A>(
   f: (i: number) => T.Task<O.Option<A>>,
 ): AsyncIterable<A> => {
   let i = 0;
-
-  return {
-    async *[Symbol.asyncIterator]() {
-      const optionA = await f(i++)();
-      if (O.isSome(optionA)) {
-        yield optionA.value;
-      }
-    },
-  };
+  return fromPull(async () => await f(i++)());
 };
 
 /**
@@ -145,17 +129,16 @@ export const unfold = <A, B>(
   f: (b: B) => O.Option<readonly [A, B]>,
 ): AsyncIterable<A> => {
   let bb: B = b;
+  return fromPull(async () => {
+    const mt = f(bb);
+    if (O.isNone(mt)) {
+      return O.none;
+    }
 
-  return {
-    async *[Symbol.asyncIterator]() {
-      const mt = f(bb);
-      if (O.isSome(mt)) {
-        const [a, b] = mt.value;
-        bb = b;
-        yield a;
-      }
-    },
-  };
+    const [a, next] = mt.value;
+    bb = next;
+    return O.some(a);
+  });
 };
 
 /**
@@ -175,22 +158,16 @@ export const unfoldTask = <A, B>(
   // when pulls start in parallel (MM-1125).
   let seed: Promise<O.Option<B>> = Promise.resolve(O.some(b));
 
-  return {
-    async *[Symbol.asyncIterator]() {
-      const step = seed.then((maybeB): Promise<O.Option<readonly [A, B]>> =>
-        O.isSome(maybeB) ? f(maybeB.value)() : Promise.resolve(O.none),
-      );
-      seed = step.then(
-        O.map(([, next]) => next),
-        () => O.none,
-      );
-
-      const maybeAB = await step;
-      if (O.isSome(maybeAB)) {
-        yield maybeAB.value[0];
-      }
-    },
-  };
+  return fromPull(() => {
+    const step = seed.then((maybeB): Promise<O.Option<readonly [A, B]>> =>
+      O.isSome(maybeB) ? f(maybeB.value)() : Promise.resolve(O.none),
+    );
+    seed = step.then(
+      O.map(([, next]) => next),
+      () => O.none,
+    );
+    return step.then(O.map(([a]) => a));
+  });
 };
 
 /**
@@ -201,8 +178,13 @@ export const unfoldTask = <A, B>(
  * @since 1.0.0
  */
 export const fromIterable: <A>(fa: Iterable<A>) => AsyncIterable<A> = (fa) =>
-  restartable(() => pipe(fa, AG.fromIterable, pullEach));
-
+  restartable(() => {
+    const iterator = G.fromIterable(fa);
+    return fromPull(async () => {
+      const next = iterator.next();
+      return next.done === true ? O.none : O.some(next.value);
+    });
+  });
 /**
  * Converts a standard async iterable, such as an async generator, a Node
  * stream or another library's iterable, into one this library can pull.
@@ -266,8 +248,16 @@ export async function* toAsyncGenerator<A>(
  * @since 1.0.0
  */
 export const fromLazyArg: <A>(fa: LazyArg<A>) => AsyncIterable<A> = (fa) =>
-  restartable(() => AG.fromLazyArg(fa));
-
+  restartable(() => {
+    let isDone = false;
+    return fromPull(async () => {
+      if (isDone) {
+        return O.none;
+      }
+      isDone = true;
+      return O.some(fa());
+    });
+  });
 /**
  * @category conversions
  * @since 1.0.0
@@ -282,8 +272,16 @@ export const fromIO: <A>(fa: IO<A>) => AsyncIterable<A> = fromLazyArg;
  * @since 1.0.0
  */
 export const fromTask: <A>(fa: T.Task<A>) => AsyncIterable<A> = (fa) =>
-  restartable(() => AG.fromTask(fa));
-
+  restartable(() => {
+    let isDone = false;
+    return fromPull(async () => {
+      if (isDone) {
+        return O.none;
+      }
+      isDone = true;
+      return O.some(await fa());
+    });
+  });
 /**
  * Every consumer built from it (a combinator or a fold) gets its own copy,
  * so one such source can start any number of pipelines.
@@ -306,18 +304,15 @@ export const Pointed: Pointed1<URI> = { URI, of };
 export const mapWithIndex =
   <A, B>(f: (index: number, a: A) => B) =>
   (fa: AsyncIterable<A>): AsyncIterable<B> => {
-    const source = restart(fa);
-
+    const pull = consume(fa);
     let i = 0;
-    return {
-      async *[Symbol.asyncIterator]() {
-        // the element's position in the source: this read starts now
-        const index = i++;
-        for await (const a of source) {
-          yield f(index, a);
-        }
-      },
-    };
+    return fromPull(() => {
+      // the element's position in the source: this read starts now
+      const index = i++;
+      return pull().then((maybeA) =>
+        O.isSome(maybeA) ? O.some(f(index, maybeA.value)) : O.none,
+      );
+    });
   };
 
 /**
@@ -378,17 +373,11 @@ function applyToEach<A, B>(
   f: (a: A) => B,
 ): AsyncIterable<B> {
   let index = 0;
-
-  return {
-    async *[Symbol.asyncIterator]() {
-      const i = index++;
-      const as = await values();
-
-      if (i < as.length) {
-        yield f(as[i]);
-      }
-    },
-  };
+  return fromPull(async () => {
+    const i = index++;
+    const as = await values();
+    return i < as.length ? O.some(f(as[i])) : O.none;
+  });
 }
 
 /**
@@ -565,14 +554,7 @@ export const flatMap =
       });
     }
 
-    return {
-      async *[Symbol.asyncIterator]() {
-        const o = await next();
-        if (O.isSome(o)) {
-          yield o.value;
-        }
-      },
-    };
+    return fromPull(next);
   };
 
 /**
@@ -673,14 +655,7 @@ export const flatMapIterable =
       });
     }
 
-    return {
-      async *[Symbol.asyncIterator]() {
-        const o = await next();
-        if (O.isSome(o)) {
-          yield o.value;
-        }
-      },
-    };
+    return fromPull(next);
   };
 
 /**
@@ -690,19 +665,14 @@ export const flatMapIterable =
 export const flatMapTaskWithIndex =
   <A, B>(f: (index: number, a: A) => T.Task<B>) =>
   (fa: AsyncIterable<A>): AsyncIterable<B> => {
-    const source = restart(fa);
-
+    const pull = consume(fa);
     let i = 0;
-
-    return {
-      async *[Symbol.asyncIterator]() {
-        // the element's position in the source: this read starts now
-        const index = i++;
-        for await (const a of source) {
-          yield await f(index, a)();
-        }
-      },
-    };
+    return fromPull(async () => {
+      // the element's position in the source: this read starts now
+      const index = i++;
+      const maybeA = await pull();
+      return O.isSome(maybeA) ? O.some(await f(index, maybeA.value)()) : O.none;
+    });
   };
 
 /**
@@ -967,24 +937,21 @@ export const uniqBy =
     const next = getAsyncIteratorNextTask(fa);
     const seen = new Set<unknown>();
 
-    return {
-      async *[Symbol.asyncIterator]() {
-        // skip duplicates in a loop, so a long run of them can't nest
-        for (;;) {
-          const a = await next();
-          if (O.isNone(a)) {
-            return;
-          }
-
-          const k = key(a.value);
-          if (!seen.has(k)) {
-            seen.add(k);
-            yield a.value;
-            return;
-          }
+    return fromPull(async () => {
+      // skip duplicates in a loop, so a long run of them can't nest
+      for (;;) {
+        const a = await next();
+        if (O.isNone(a)) {
+          return a;
         }
-      },
-    };
+
+        const k = key(a.value);
+        if (!seen.has(k)) {
+          seen.add(k);
+          return a;
+        }
+      }
+    });
   };
 
 /**
