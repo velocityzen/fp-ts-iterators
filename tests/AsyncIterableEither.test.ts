@@ -1365,3 +1365,151 @@ describe("AsyncIterableEither consistency additions", () => {
     ).toStrictEqual(E.right(3));
   });
 });
+
+describe("AsyncIterableEither error recovery", () => {
+  const stream = <A>(items: ReadonlyArray<E.Either<string, A>>) =>
+    AI.fromIterable(items);
+
+  test("orElse replaces each Left with the elements of onLeft", async () => {
+    expect(
+      await pipe(
+        stream([E.right(1), E.left("ab"), E.right(2), E.left("c")]),
+        AIE.orElse((e: string) =>
+          e.length > 1 ? AIE.rightIterable([e.length, 0]) : AIE.left(`!${e}`),
+        ),
+        AI.toArraySeq(),
+      )(),
+    ).toStrictEqual([
+      E.right(1),
+      E.right(2),
+      E.right(0),
+      E.right(2),
+      E.left("!c"),
+    ]);
+  });
+
+  test("orElseW widens the types", async () => {
+    const out: AsyncIterable<E.Either<number, number | string>> = pipe(
+      stream<number>([E.right(1), E.left("e")]),
+      AIE.orElseW((e: string) => AIE.right<number, string>(e.toUpperCase())),
+    );
+
+    expect(await AI.toArraySeq()(out)()).toStrictEqual([
+      E.right(1),
+      E.right("E"),
+    ]);
+  });
+
+  test("alt calls that once for every Left", async () => {
+    let calls = 0;
+    const out = await pipe(
+      stream([E.left("a"), E.right(1), E.left("b")]),
+      AIE.alt(() => {
+        calls++;
+        return AIE.rightIterable<string, number>([calls * 10]);
+      }),
+      AI.toArraySeq(),
+    )();
+
+    expect(out).toStrictEqual([E.right(10), E.right(1), E.right(20)]);
+    expect(calls).toBe(2);
+  });
+
+  test("altW and the Alt instance", async () => {
+    const out: AsyncIterable<E.Either<boolean, number | string>> = pipe(
+      stream<number>([E.left("e"), E.right(1)]),
+      AIE.altW(() => AIE.right<boolean, string>("x")),
+    );
+    expect(await AI.toArraySeq()(out)()).toStrictEqual([
+      E.right("x"),
+      E.right(1),
+    ]);
+    expect(
+      await AI.toArraySeq()(
+        AIE.Alt.alt(stream<number>([E.left("e")]), () => AIE.right(2)),
+      )(),
+    ).toStrictEqual([E.right(2)]);
+  });
+
+  test("orLeft maps each error through a Task", async () => {
+    expect(
+      await pipe(
+        stream([E.right(1), E.left("abc")]),
+        AIE.orLeft((e: string) => T.of(e.length)),
+        AI.toArraySeq(),
+      )(),
+    ).toStrictEqual([E.right(1), E.left(3)]);
+  });
+
+  test("filterOrElse turns each failing Right into a Left", async () => {
+    const out = await pipe(
+      stream([E.right(1), E.right(-1), E.left("e")]),
+      AIE.filterOrElse(
+        (n: number) => n > 0,
+        (n) => `not positive: ${String(n)}`,
+      ),
+      AI.toArraySeq(),
+    )();
+
+    expect(out).toStrictEqual([
+      E.right(1),
+      E.left("not positive: -1"),
+      E.left("e"),
+    ]);
+  });
+
+  test("filterOrElse with a refinement narrows, filterOrElseW widens", async () => {
+    const isString = (x: string | number): x is string => typeof x === "string";
+    const narrowed: AIE.AsyncIterableEither<string, string> = pipe(
+      stream<string | number>([E.right("a"), E.right(1)]),
+      AIE.filterOrElse(isString, () => "not a string"),
+    );
+    const widened: AIE.AsyncIterableEither<string | number, number> = pipe(
+      stream<number>([E.right(1), E.right(-1)]),
+      AIE.filterOrElseW(
+        (n: number) => n > 0,
+        (n) => n,
+      ),
+    );
+
+    expect(await AI.toArraySeq()(narrowed)()).toStrictEqual([
+      E.right("a"),
+      E.left("not a string"),
+    ]);
+    expect(await AI.toArraySeq()(widened)()).toStrictEqual([
+      E.right(1),
+      E.left(-1),
+    ]);
+  });
+
+  test("flatMapNullable, flatMapIO and flatMapIOEither", async () => {
+    const source = () => stream([E.right(1), E.right(2), E.left("e")]);
+
+    expect(
+      await pipe(
+        source(),
+        AIE.flatMapNullable(
+          (n: number) => (n === 1 ? n * 10 : null),
+          (n) => `null for ${String(n)}`,
+        ),
+        AI.toArraySeq(),
+      )(),
+    ).toStrictEqual([E.right(10), E.left("null for 2"), E.left("e")]);
+    expect(
+      await pipe(
+        source(),
+        AIE.flatMapIO((n: number) => () => n * 10),
+        AI.toArraySeq(),
+      )(),
+    ).toStrictEqual([E.right(10), E.right(20), E.left("e")]);
+    expect(
+      await pipe(
+        source(),
+        AIE.flatMapIOEither((n: number) =>
+          n === 1 ? IOE.right(n * 10) : IOE.left(n),
+        ),
+        AI.toArraySeq(),
+      )(),
+    ).toStrictEqual([E.right(10), E.left(2), E.left("e")]);
+  });
+});

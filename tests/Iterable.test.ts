@@ -337,3 +337,61 @@ describe("Iterable conversions and indexed sequencing", () => {
     expect(I.toArray(pairs)).toStrictEqual(["0a", "1b"]);
   });
 });
+
+describe("Iterable Alt and Alternative", () => {
+  test("alt yields fa, then that()", () => {
+    expect(
+      pipe(
+        [1, 2],
+        I.alt(() => [3]),
+        I.toArray,
+      ),
+    ).toStrictEqual([1, 2, 3]);
+  });
+
+  test("alt calls that each time an iteration reaches the end of fa", () => {
+    let calls = 0;
+    const out = pipe(
+      [1],
+      I.alt(() => {
+        calls++;
+        return [2];
+      }),
+    );
+
+    expect(calls).toBe(0);
+    expect(I.toArray(out)).toStrictEqual([1, 2]);
+    expect(I.toArray(out)).toStrictEqual([1, 2]);
+    expect(calls).toBe(2);
+  });
+
+  test("altW widens the element type", () => {
+    const out: Iterable<number | string> = pipe(
+      [1],
+      I.altW(() => ["a"]),
+    );
+    expect(I.toArray(out)).toStrictEqual([1, "a"]);
+  });
+
+  test("zero is empty, and guard keeps what passes", () => {
+    expect(I.toArray(I.zero<number>())).toStrictEqual([]);
+    expect(
+      pipe(
+        [1, 2, 3, 4],
+        I.flatMap((n) =>
+          pipe(
+            I.guard(n % 2 === 0),
+            I.map(() => n),
+          ),
+        ),
+        I.toArray,
+      ),
+    ).toStrictEqual([2, 4]);
+  });
+
+  test("the instances use alt and zero", () => {
+    expect(I.toArray(I.Alt.alt([1], () => [2]))).toStrictEqual([1, 2]);
+    expect(I.toArray(I.Alternative.zero<number>())).toStrictEqual([]);
+    expect(I.toArray(I.Zero.zero<number>())).toStrictEqual([]);
+  });
+});

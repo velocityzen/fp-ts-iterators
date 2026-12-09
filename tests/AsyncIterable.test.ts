@@ -1295,3 +1295,115 @@ describe("AsyncIterable consistency additions", () => {
     ).toBe("0a1b");
   });
 });
+
+describe("AsyncIterable Alt and Alternative", () => {
+  test("alt hands out fa, then that()", async () => {
+    expect(
+      await pipe(
+        AI.fromIterable([1, 2]),
+        AI.alt(() => AI.fromIterable([3, 4])),
+        AI.toArraySeq(),
+      )(),
+    ).toStrictEqual([1, 2, 3, 4]);
+  });
+
+  test("alt calls that once, when a pull first finds the end of fa", async () => {
+    let calls = 0;
+    const out = pipe(
+      AI.fromIterable([1, 2]),
+      AI.alt(() => {
+        calls++;
+        return AI.fromIterable([3]);
+      }),
+    );
+
+    expect(calls).toBe(0);
+    expect(await AI.toArrayPar(10)(out)()).toHaveLength(3);
+    expect(calls).toBe(1);
+  });
+
+  test("alt under parallel pulls reads that() in the order the pulls started", async () => {
+    // the pulls past the end of fa find it in reverse order
+    let cursor = 0;
+    const first: AsyncIterable<number> = {
+      async *[Symbol.asyncIterator]() {
+        const i = cursor++;
+        await new Promise((resolve) => setTimeout(resolve, (10 - i) * 3));
+        if (i < 2) {
+          yield i;
+        }
+      },
+    };
+
+    expect(
+      await pipe(
+        first,
+        // slow enough that no new pull starts before the ends all arrive
+        AI.alt(() =>
+          pipe(
+            AI.fromIterable([10, 11, 12]),
+            AI.flatMapTask((n) => T.delay(30)(T.of(n))),
+          ),
+        ),
+        AI.toArrayPar(6, { keepOrder: true }),
+      )(),
+    ).toStrictEqual([0, 1, 10, 11, 12]);
+  });
+
+  test("altW widens the element type", async () => {
+    const out: AsyncIterable<number | string> = pipe(
+      AI.fromIterable([1]),
+      AI.altW(() => AI.fromIterable(["a"])),
+    );
+    expect(await AI.toArraySeq()(out)()).toStrictEqual([1, "a"]);
+  });
+
+  test("an error from fa rejects one pull, and the stream goes on", async () => {
+    const out = await pipe(
+      AI.fromIterable([1, 2, 3]),
+      AI.map((n) => {
+        if (n === 2) {
+          throw new Error("two");
+        }
+        return n;
+      }),
+      AI.alt(() => AI.fromIterable([4])),
+      AIE.tryCatch(String),
+      AI.toArraySeq(),
+    )();
+
+    expect(out).toStrictEqual([
+      E.right(1),
+      E.left("Error: two"),
+      E.right(3),
+      E.right(4),
+    ]);
+  });
+
+  test("zero is empty, and guard keeps what passes", async () => {
+    expect(await AI.toArraySeq()(AI.zero<number>())()).toStrictEqual([]);
+    expect(
+      await pipe(
+        AI.fromIterable([1, 2, 3, 4]),
+        AI.flatMap((n: number) =>
+          pipe(
+            AI.guard(n % 2 === 0),
+            AI.map(() => n),
+          ),
+        ),
+        AI.toArraySeq(),
+      )(),
+    ).toStrictEqual([2, 4]);
+  });
+
+  test("the instances use alt and zero", async () => {
+    expect(
+      await AI.toArraySeq()(
+        AI.Alt.alt(AI.fromIterable([1]), () => AI.fromIterable([2])),
+      )(),
+    ).toStrictEqual([1, 2]);
+    expect(
+      await AI.toArraySeq()(AI.Alternative.zero<number>())(),
+    ).toStrictEqual([]);
+  });
+});

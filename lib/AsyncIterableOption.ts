@@ -8,6 +8,7 @@
  *
  * @since 1.0.0
  */
+import { Alt1 } from "fp-ts/lib/Alt.js";
 import { Applicative1 } from "fp-ts/lib/Applicative.js";
 import {
   Apply1,
@@ -61,6 +62,7 @@ import { flatMap as flatMap_ } from "./internalOption.js";
 import { consume, fromPull } from "./internalProtocol.js";
 import { pullFilterMap } from "./internalPull.js";
 import { TaskOption } from "fp-ts/lib/TaskOption.js";
+import { Zero1, guard as guard_ } from "fp-ts/lib/Zero.js";
 
 /**
  * @category model
@@ -565,6 +567,31 @@ export const flatMapTaskOption =
   };
 
 /**
+ * Turns each `Some` into a `Some` of `f`'s result, or `None` where `f` gives
+ * `null` or `undefined`.
+ *
+ * @category sequencing
+ * @since 1.0.0
+ */
+export const flatMapNullable =
+  <A, B>(f: (a: A) => B | null | undefined) =>
+  (self: AsyncIterableOption<A>): AsyncIterableOption<NonNullable<B>> =>
+    pipe(
+      self,
+      AI.map((oa: Option<A>): Option<NonNullable<B>> =>
+        O.isNone(oa) ? oa : O.fromNullable(f(oa.value)),
+      ),
+    );
+
+/**
+ * Runs the `IO` for each `Some` and gives its result.
+ *
+ * @category sequencing
+ * @since 1.0.0
+ */
+export const flatMapIO = <A, B>(f: (a: A) => IO<B>) => map((a: A) => f(a)());
+
+/**
  * @category sequencing
  * @since 1.0.0
  */
@@ -880,6 +907,71 @@ export const MonadTask: MonadTask1<URI> = {
   ...MonadIO,
   fromTask,
 };
+
+/**
+ * Less strict version of [`alt`](#alt).
+ *
+ * The `W` suffix (short for **W**idening) means that the return types will be
+ * merged.
+ *
+ * @category error handling
+ * @since 1.0.0
+ */
+export const altW =
+  <B>(second: LazyArg<AsyncIterableOption<B>>) =>
+  <A>(first: AsyncIterableOption<A>): AsyncIterableOption<A | B> =>
+    pipe(
+      first,
+      AI.flatMap((oa: Option<A>): AsyncIterable<Option<A | B>> =>
+        O.isNone(oa) ? second() : AI.of(oa),
+      ),
+    );
+
+/**
+ * Replaces each `None` with the elements of `second()`: `second` is called
+ * once for every `None`, and its elements, `None`s included, take the
+ * `None`'s place. The `Some` values pass through.
+ *
+ * Under parallel pulls the elements come as their reads finish, as
+ * `flatMap`'s do.
+ *
+ * @category error handling
+ * @since 1.0.0
+ */
+export const alt: <A>(
+  second: LazyArg<AsyncIterableOption<A>>,
+) => (first: AsyncIterableOption<A>) => AsyncIterableOption<A> = altW;
+
+/**
+ * @category instances
+ * @since 1.0.0
+ */
+export const Alt: Alt1<URI> = {
+  ...Functor,
+  alt: (fa, that) => alt(that)(fa),
+};
+
+/**
+ * There is no `Alternative` instance: `alt` replaces each `None` while `ap`
+ * pairs every function with every value, so `ap` does not distribute over
+ * `alt` as the `Alternative` laws require.
+ *
+ * @category instances
+ * @since 1.0.0
+ */
+export const Zero: Zero1<URI> = {
+  URI,
+  zero,
+};
+
+/**
+ * `Some(undefined)` when `b` holds, and `None` when it doesn't.
+ *
+ * @category do notation
+ * @since 1.0.0
+ */
+export const guard: (b: boolean) => AsyncIterableOption<void> =
+  /*#__PURE__*/ guard_(Zero, Pointed);
 
 /**
  * Composes computations in sequence, using the return value of one computation to determine the next computation and

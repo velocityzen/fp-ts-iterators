@@ -5,6 +5,8 @@
  *
  * @since 1.0.0
  */
+import { Alt1 } from "fp-ts/lib/Alt.js";
+import { Alternative1 } from "fp-ts/lib/Alternative.js";
 import { Applicative1 } from "fp-ts/lib/Applicative.js";
 import {
   Apply1,
@@ -39,6 +41,7 @@ import { Predicate } from "fp-ts/lib/Predicate.js";
 import { Refinement } from "fp-ts/lib/Refinement.js";
 import * as T from "fp-ts/lib/Task.js";
 import { Unfoldable1 } from "fp-ts/lib/Unfoldable.js";
+import { Zero1, guard as guard_ } from "fp-ts/lib/Zero.js";
 import {
   LazyArg,
   constTrue,
@@ -1094,6 +1097,135 @@ export const MonadIO: MonadIO1<URI> = {
 export const MonadTask: MonadTask1<URI> = {
   ...MonadIO,
   fromTask,
+};
+
+/**
+ * The iterable with no elements. Every consumer built from it gets its own
+ * copy, like [`fromIterable`](#fromiterable)'s.
+ *
+ * @category constructors
+ * @since 1.0.0
+ */
+export const zero = <A>(): AsyncIterable<A> => fromIterable<A>([]);
+
+/**
+ * Less strict version of [`alt`](#alt).
+ *
+ * The `W` suffix (short for **W**idening) means that the element types will
+ * be merged.
+ *
+ * @category error handling
+ * @since 1.0.0
+ */
+export const altW =
+  <B>(that: LazyArg<AsyncIterable<B>>) =>
+  <A>(fa: AsyncIterable<A>): AsyncIterable<A | B> => {
+    const pullFirst = consume(fa);
+    let pullSecond: T.Task<O.Option<B>> | undefined;
+    let isFirstDone = false;
+    // settles once every pull started so far has either brought a value from
+    // `fa` or started its read of `that()`, so the reads of `that()` start in
+    // the order their pulls did
+    let previous: Promise<void> = Promise.resolve();
+
+    function readSecond(): Promise<O.Option<B>> {
+      pullSecond ??= consume(that());
+      return pullSecond();
+    }
+
+    return fromPull((): Promise<O.Option<A | B>> => {
+      const before = previous;
+      let decided!: () => void;
+      previous = new Promise((resolve) => {
+        decided = resolve;
+      });
+
+      const fromSecond = () =>
+        before.then(() => {
+          try {
+            return readSecond();
+          } finally {
+            decided();
+          }
+        });
+
+      if (isFirstDone) {
+        // `fa` has ended: no more reads of it
+        return fromSecond();
+      }
+
+      return pullFirst().then(
+        (maybeA): Promise<O.Option<A | B>> | O.Option<A | B> => {
+          if (O.isSome(maybeA)) {
+            void before.then(decided);
+            return maybeA;
+          }
+          isFirstDone = true;
+          return fromSecond();
+        },
+        (error: unknown) => {
+          void before.then(decided);
+          throw error;
+        },
+      );
+    });
+  };
+
+/**
+ * Hands out every element of `fa`, then every element of `that()`, as
+ * `ReadonlyArray.alt` concatenates. `that` is called once, when a pull first
+ * finds the end of `fa`.
+ *
+ * Under parallel pulls a pull that finds the end of `fa` reads `that()`
+ * instead, and the reads of `that()` start in the order their pulls did, so
+ * a parallel fold with `keepOrder` gives the elements of `fa`, then those of
+ * `that()`, for sources read directly.
+ *
+ * @category error handling
+ * @since 1.0.0
+ */
+export const alt: <A>(
+  that: LazyArg<AsyncIterable<A>>,
+) => (fa: AsyncIterable<A>) => AsyncIterable<A> = altW;
+
+/**
+ * @category instances
+ * @since 1.0.0
+ */
+export const Alt: Alt1<URI> = {
+  ...Functor,
+  alt: (fa, that) => alt(that)(fa),
+};
+
+/**
+ * @category instances
+ * @since 1.0.0
+ */
+export const Zero: Zero1<URI> = {
+  URI,
+  zero,
+};
+
+/**
+ * One element, `undefined`, when `b` holds, and none when it doesn't: in Do
+ * notation, `flatMap(() => guard(b))` keeps the rest only where `b` holds.
+ *
+ * @category do notation
+ * @since 1.0.0
+ */
+export const guard: (b: boolean) => AsyncIterable<void> = /*#__PURE__*/ guard_(
+  Zero,
+  Pointed,
+);
+
+/**
+ * @category instances
+ * @since 1.0.0
+ */
+export const Alternative: Alternative1<URI> = {
+  ...Applicative,
+  ...Alt,
+  zero,
 };
 
 /**

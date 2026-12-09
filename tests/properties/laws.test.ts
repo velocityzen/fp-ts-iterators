@@ -469,3 +469,310 @@ describe("filtering laws", () => {
     });
   });
 });
+
+// MM-1190: Alt (associativity, distributivity over map) for every module,
+// and Alternative (identities, distributivity of ap, annihilation) for the
+// modules whose alt concatenates. AsyncIterableOption's alt replaces each
+// None, so its zero, a single None, is the identity of alt, but ap does not
+// distribute over it: it has no Alternative instance.
+
+describe("Alt and Alternative laws", () => {
+  const drawFunctions = (tc: hegel.TestCase, label: string) => {
+    const count = tc.draw(gs.integers({ minValue: 0, maxValue: 3 }), label);
+    return Array.from(
+      { length: count },
+      (_, i) => (n: number) => n * 10 + i + (label === "gs" ? 5 : 0),
+    );
+  };
+
+  test("AsyncIterable Alt", () =>
+    hegel.testAsync(async (tc) => {
+      const src = drawSources(tc);
+      const xs = tc.draw(values, "xs");
+      const ys = tc.draw(values, "ys");
+      const zs = tc.draw(values, "zs");
+      const f = drawFunction(tc, "f");
+
+      // associativity
+      expect(
+        await run(
+          pipe(
+            src(xs),
+            AI.alt(() => src(ys)),
+            AI.alt(() => src(zs)),
+          ),
+        ),
+      ).toStrictEqual(
+        await run(
+          pipe(
+            src(xs),
+            AI.alt(() =>
+              pipe(
+                src(ys),
+                AI.alt(() => src(zs)),
+              ),
+            ),
+          ),
+        ),
+      );
+      // distributivity
+      expect(
+        await run(
+          pipe(
+            src(xs),
+            AI.alt(() => src(ys)),
+            AI.map(f),
+          ),
+        ),
+      ).toStrictEqual(
+        await run(
+          pipe(
+            src(xs),
+            AI.map(f),
+            AI.alt(() => pipe(src(ys), AI.map(f))),
+          ),
+        ),
+      );
+    }));
+
+  test("AsyncIterable Alternative", () =>
+    hegel.testAsync(async (tc) => {
+      const src = drawSources(tc);
+      const xs = tc.draw(values, "xs");
+      const fs = drawFunctions(tc, "fs");
+      const gs_ = drawFunctions(tc, "gs");
+
+      // identities
+      expect(
+        await run(
+          pipe(
+            AI.zero<number>(),
+            AI.alt(() => src(xs)),
+          ),
+        ),
+      ).toStrictEqual(xs);
+      expect(
+        await run(
+          pipe(
+            src(xs),
+            AI.alt(() => AI.zero()),
+          ),
+        ),
+      ).toStrictEqual(xs);
+      // distributivity
+      expect(
+        await run(
+          pipe(
+            src(fs),
+            AI.alt(() => src(gs_)),
+            AI.ap(src(xs)),
+          ),
+        ),
+      ).toStrictEqual(
+        await run(
+          pipe(
+            src(fs),
+            AI.ap(src(xs)),
+            AI.alt(() => pipe(src(gs_), AI.ap(src(xs)))),
+          ),
+        ),
+      );
+      // annihilation
+      expect(
+        await run(pipe(AI.zero<(n: number) => number>(), AI.ap(src(xs)))),
+      ).toStrictEqual([]);
+    }));
+
+  test("AsyncIterableEither Alt", () =>
+    hegel.testAsync(async (tc) => {
+      const src = drawSources(tc);
+      const draw = (label: string) =>
+        tc
+          .draw(values, label)
+          .map(toEither(drawPredicate(tc, `${label} lefts`)));
+      const xs = draw("xs");
+      const ys = draw("ys");
+      const zs = draw("zs");
+      const f = drawFunction(tc, "f");
+
+      expect(
+        await run(
+          pipe(
+            src(xs),
+            AIE.alt(() => src(ys)),
+            AIE.alt(() => src(zs)),
+          ),
+        ),
+      ).toStrictEqual(
+        await run(
+          pipe(
+            src(xs),
+            AIE.alt(() =>
+              pipe(
+                src(ys),
+                AIE.alt(() => src(zs)),
+              ),
+            ),
+          ),
+        ),
+      );
+      expect(
+        await run(
+          pipe(
+            src(xs),
+            AIE.alt(() => src(ys)),
+            AIE.map(f),
+          ),
+        ),
+      ).toStrictEqual(
+        await run(
+          pipe(
+            src(xs),
+            AIE.map(f),
+            AIE.alt(() => pipe(src(ys), AIE.map(f))),
+          ),
+        ),
+      );
+    }));
+
+  test("AsyncIterableOption Alt, with zero as the identity of alt", () =>
+    hegel.testAsync(async (tc) => {
+      const src = drawSources(tc);
+      const draw = (label: string) =>
+        tc
+          .draw(values, label)
+          .map(toOption(drawPredicate(tc, `${label} nones`)));
+      const xs = draw("xs");
+      const ys = draw("ys");
+      const zs = draw("zs");
+      const f = drawFunction(tc, "f");
+
+      expect(
+        await run(
+          pipe(
+            src(xs),
+            AIO.alt(() => src(ys)),
+            AIO.alt(() => src(zs)),
+          ),
+        ),
+      ).toStrictEqual(
+        await run(
+          pipe(
+            src(xs),
+            AIO.alt(() =>
+              pipe(
+                src(ys),
+                AIO.alt(() => src(zs)),
+              ),
+            ),
+          ),
+        ),
+      );
+      expect(
+        await run(
+          pipe(
+            src(xs),
+            AIO.alt(() => src(ys)),
+            AIO.map(f),
+          ),
+        ),
+      ).toStrictEqual(
+        await run(
+          pipe(
+            src(xs),
+            AIO.map(f),
+            AIO.alt(() => pipe(src(ys), AIO.map(f))),
+          ),
+        ),
+      );
+      expect(
+        await run(
+          pipe(
+            AIO.zero<number>(),
+            AIO.alt(() => src(xs)),
+          ),
+        ),
+      ).toStrictEqual(xs);
+      expect(await run(pipe(src(xs), AIO.alt(AIO.zero)))).toStrictEqual(xs);
+    }));
+
+  test("Iterable Alt and Alternative", () => {
+    hegel.test((tc) => {
+      const list = <A>(fa: Iterable<A>) => Array.from(fa);
+      const xs = tc.draw(values, "xs");
+      const ys = tc.draw(values, "ys");
+      const zs = tc.draw(values, "zs");
+      const f = drawFunction(tc, "f");
+      const fs = drawFunctions(tc, "fs");
+      const gs_ = drawFunctions(tc, "gs");
+
+      expect(
+        list(
+          pipe(
+            xs,
+            I.alt(() => ys),
+            I.alt(() => zs),
+          ),
+        ),
+      ).toStrictEqual(
+        list(
+          pipe(
+            xs,
+            I.alt(() =>
+              pipe(
+                ys,
+                I.alt(() => zs),
+              ),
+            ),
+          ),
+        ),
+      );
+      expect(
+        list(
+          pipe(
+            xs,
+            I.alt(() => ys),
+            I.map(f),
+          ),
+        ),
+      ).toStrictEqual(
+        list(
+          pipe(
+            xs,
+            I.map(f),
+            I.alt(() => pipe(ys, I.map(f))),
+          ),
+        ),
+      );
+      expect(
+        list(
+          pipe(
+            I.zero<number>(),
+            I.alt(() => xs),
+          ),
+        ),
+      ).toStrictEqual(xs);
+      expect(list(pipe(xs, I.alt(I.zero)))).toStrictEqual(xs);
+      expect(
+        list(
+          pipe(
+            fs,
+            I.alt(() => gs_),
+            I.ap(xs),
+          ),
+        ),
+      ).toStrictEqual(
+        list(
+          pipe(
+            fs,
+            I.ap(xs),
+            I.alt(() => pipe(gs_, I.ap(xs))),
+          ),
+        ),
+      );
+      expect(
+        list(pipe(I.zero<(n: number) => number>(), I.ap(xs))),
+      ).toStrictEqual([]);
+    });
+  });
+});

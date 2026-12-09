@@ -8,6 +8,8 @@
  * @since 1.0.0
  */
 
+import { Alt1 } from "fp-ts/lib/Alt.js";
+import { Alternative1 } from "fp-ts/lib/Alternative.js";
 import { Applicative1 } from "fp-ts/lib/Applicative.js";
 import {
   Apply1,
@@ -42,7 +44,8 @@ import { Predicate } from "fp-ts/lib/Predicate.js";
 import * as RA from "fp-ts/lib/ReadonlyArray.js";
 import { Refinement } from "fp-ts/lib/Refinement.js";
 import { Unfoldable1 } from "fp-ts/lib/Unfoldable.js";
-import { identity, pipe } from "fp-ts/lib/function.js";
+import { Zero1, guard as guard_ } from "fp-ts/lib/Zero.js";
+import { LazyArg, identity, pipe } from "fp-ts/lib/function.js";
 import {
   asUnit as asUnit_,
   as as as_,
@@ -370,6 +373,84 @@ export const FromIO: FromIO1<URI> = {
 export const MonadIO: MonadIO1<URI> = {
   ...Monad,
   fromIO,
+};
+
+/**
+ * The iterable with no elements.
+ *
+ * @category constructors
+ * @since 1.0.0
+ */
+export const zero = <A>(): Iterable<A> => fromReadonlyArray<A>([]);
+
+/**
+ * Less strict version of [`alt`](#alt).
+ *
+ * The `W` suffix (short for **W**idening) means that the element types will
+ * be merged.
+ *
+ * @category error handling
+ * @since 1.0.0
+ */
+export const altW =
+  <B>(that: LazyArg<Iterable<B>>) =>
+  <A>(fa: Iterable<A>): Iterable<A | B> => ({
+    *[Symbol.iterator]() {
+      yield* fa;
+      yield* that();
+    },
+  });
+
+/**
+ * Yields every element of `fa`, then every element of `that()`, as
+ * `ReadonlyArray.alt` concatenates. `that` is called each time an iteration
+ * reaches the end of `fa`.
+ *
+ * @category error handling
+ * @since 1.0.0
+ */
+export const alt: <A>(
+  that: LazyArg<Iterable<A>>,
+) => (fa: Iterable<A>) => Iterable<A> = altW;
+
+/**
+ * @category instances
+ * @since 1.0.0
+ */
+export const Alt: Alt1<URI> = {
+  ...Functor,
+  alt: (fa, that) => alt(that)(fa),
+};
+
+/**
+ * @category instances
+ * @since 1.0.0
+ */
+export const Zero: Zero1<URI> = {
+  URI,
+  zero,
+};
+
+/**
+ * One element, `undefined`, when `b` holds, and none when it doesn't: in Do
+ * notation, `flatMap(() => guard(b))` keeps the rest only where `b` holds.
+ *
+ * @category do notation
+ * @since 1.0.0
+ */
+export const guard: (b: boolean) => Iterable<void> = /*#__PURE__*/ guard_(
+  Zero,
+  Pointed,
+);
+
+/**
+ * @category instances
+ * @since 1.0.0
+ */
+export const Alternative: Alternative1<URI> = {
+  ...Applicative,
+  ...Alt,
+  zero,
 };
 
 /**

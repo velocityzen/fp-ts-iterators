@@ -816,3 +816,98 @@ describe("AsyncIterableOption folds stop at the first None", () => {
       }
     }));
 });
+
+// MM-1190: alt concatenates; orElse and the Option alt replace each Left or
+// None, as flatMap replaces each value.
+
+describe("alt and orElse agree with Array", () => {
+  test("AsyncIterable alt concatenates, in order under keepOrder", () =>
+    hegel.testAsync(async (tc) => {
+      const xs = tc.draw(values, "xs");
+      const ys = tc.draw(values, "ys");
+      const limit = tc.draw(limitsFor(xs.length + ys.length), "limit");
+      const { keepOrder, view } = drawOrder(tc);
+      const expected = [...xs, ...ys];
+      const build = (label: string) =>
+        pipe(
+          drawSource(tc, xs, `${label} first`),
+          AI.alt(() => drawSource(tc, ys, `${label} second`)),
+        );
+
+      expect(
+        await withDeadline(pipe(build("seq"), AI.toArraySeq())()),
+      ).toStrictEqual(expected);
+      expect(
+        view(
+          await withDeadline(
+            pipe(build("par"), AI.toArrayPar(limit, { keepOrder }))(),
+          ),
+        ),
+      ).toStrictEqual(view(expected));
+    }));
+
+  test("AsyncIterableEither orElse replaces each Left with onLeft's elements", () =>
+    hegel.testAsync(async (tc) => {
+      const xs = tc.draw(values, "xs");
+      const lefts = tc.draw(
+        gs.arrays(gs.booleans(), { minSize: xs.length, maxSize: xs.length }),
+        "lefts",
+      );
+      const g = drawExpansion(tc);
+      const q = drawPredicate(tc, "q");
+      const limit = tc.draw(limitsFor(xs.length), "limit");
+      const items = xs.map((n, i): E.Either<number, number> =>
+        lefts[i] ? E.left(n) : E.right(n),
+      );
+      const recover = (e: number): Array<E.Either<number, number>> =>
+        g(e).map((n) => (q(n) ? E.left(n) : E.right(n)));
+      const inner = drawSourceKind(tc, "inner source");
+      const expected = items.flatMap((x) =>
+        E.isLeft(x) ? recover(x.left) : [x],
+      );
+      const build = (label: string) =>
+        pipe(
+          drawSource(tc, items, label),
+          AIE.orElse((e: number) => sourceOf(inner, recover(e))),
+        );
+
+      expect(
+        await withDeadline(pipe(build("seq source"), AI.toArraySeq())()),
+      ).toStrictEqual(expected);
+      expect(
+        bagOf(
+          await withDeadline(pipe(build("par source"), AI.toArrayPar(limit))()),
+        ),
+      ).toStrictEqual(bagOf(expected));
+    }));
+
+  test("AsyncIterableOption alt replaces each None with second's elements", () =>
+    hegel.testAsync(async (tc) => {
+      const xs = tc.draw(values, "xs");
+      const nones = tc.draw(
+        gs.arrays(gs.booleans(), { minSize: xs.length, maxSize: xs.length }),
+        "nones",
+      );
+      const ys = tc.draw(values, "ys");
+      const q = drawPredicate(tc, "q");
+      const limit = tc.draw(limitsFor(xs.length), "limit");
+      const items = xs.map((n, i) => (nones[i] ? O.none : O.some(n)));
+      const second = ys.map((n) => (q(n) ? O.none : O.some(n)));
+      const inner = drawSourceKind(tc, "inner source");
+      const expected = items.flatMap((x) => (O.isNone(x) ? second : [x]));
+      const build = (label: string) =>
+        pipe(
+          drawSource(tc, items, label),
+          AIO.alt(() => sourceOf(inner, second)),
+        );
+
+      expect(
+        await withDeadline(pipe(build("seq source"), AI.toArraySeq())()),
+      ).toStrictEqual(expected);
+      expect(
+        bagOf(
+          await withDeadline(pipe(build("par source"), AI.toArrayPar(limit))()),
+        ),
+      ).toStrictEqual(bagOf(expected));
+    }));
+});

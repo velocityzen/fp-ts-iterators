@@ -8,6 +8,7 @@
  *
  * @since 1.0.0
  */
+import { Alt2 } from "fp-ts/lib/Alt.js";
 import { Applicative2 } from "fp-ts/lib/Applicative.js";
 import {
   Apply2,
@@ -665,6 +666,55 @@ export const flatMapTaskOption =
   };
 
 /**
+ * Turns each `Right` into a `Right` of `f`'s result, or a `Left` of
+ * `onNullable` where `f` gives `null` or `undefined`.
+ *
+ * @category sequencing
+ * @since 1.0.0
+ */
+export const flatMapNullable =
+  <A, B, E2>(f: (a: A) => B | null | undefined, onNullable: (a: A) => E2) =>
+  <E1>(
+    self: AsyncIterableEither<E1, A>,
+  ): AsyncIterableEither<E1 | E2, NonNullable<B>> =>
+    pipe(
+      self,
+      AI.map((ea: Either<E1, A>): Either<E1 | E2, NonNullable<B>> => {
+        if (E.isLeft(ea)) {
+          return ea;
+        }
+        const b = f(ea.right);
+        return b === null || b === undefined
+          ? E.left(onNullable(ea.right))
+          : E.right(b);
+      }),
+    );
+
+/**
+ * Runs the `IO` for each `Right` and gives its result.
+ *
+ * @category sequencing
+ * @since 1.0.0
+ */
+export const flatMapIO = <A, B>(f: (a: A) => IO<B>) => map((a: A) => f(a)());
+
+/**
+ * Runs the `IOEither` for each `Right` and gives its result.
+ *
+ * @category sequencing
+ * @since 1.0.0
+ */
+export const flatMapIOEither =
+  <A, E2, B>(f: (a: A) => IOEither<E2, B>) =>
+  <E1>(self: AsyncIterableEither<E1, A>): AsyncIterableEither<E1 | E2, B> =>
+    pipe(
+      self,
+      AI.map((ea: Either<E1, A>): Either<E1 | E2, B> =>
+        E.isLeft(ea) ? ea : f(ea.right)(),
+      ),
+    );
+
+/**
  * @category instances
  * @since 1.0.0
  */
@@ -697,6 +747,147 @@ export const Bifunctor: Bifunctor2<URI> = {
   bimap: (fa, f, g) => mapBoth(fa, f, g),
   mapLeft: (fa, f) => mapError(fa, f),
 };
+
+/**
+ * Less strict version of [`orElse`](#orelse).
+ *
+ * The `W` suffix (short for **W**idening) means that the return types will be
+ * merged.
+ *
+ * @category error handling
+ * @since 1.0.0
+ */
+export const orElseW =
+  <E1, E2, B>(onLeft: (e: E1) => AsyncIterableEither<E2, B>) =>
+  <A>(ma: AsyncIterableEither<E1, A>): AsyncIterableEither<E2, A | B> =>
+    pipe(
+      ma,
+      AI.flatMap((ea: Either<E1, A>): AsyncIterable<Either<E2, A | B>> =>
+        E.isLeft(ea) ? onLeft(ea.left) : AI.of(ea),
+      ),
+    );
+
+/**
+ * Replaces each `Left e` with the elements of `onLeft(e)`, the way
+ * [`flatMap`](#flatmap) replaces each `Right`. The `Right` values pass
+ * through, and so do the elements of `onLeft(e)`, `Left`s included.
+ *
+ * Under parallel pulls the elements come as their reads finish, as
+ * `flatMap`'s do.
+ *
+ * @category error handling
+ * @since 1.0.0
+ */
+export const orElse: <E1, A, E2>(
+  onLeft: (e: E1) => AsyncIterableEither<E2, A>,
+) => (ma: AsyncIterableEither<E1, A>) => AsyncIterableEither<E2, A> = orElseW;
+
+/**
+ * Less strict version of [`alt`](#alt).
+ *
+ * The `W` suffix (short for **W**idening) means that the error and the return
+ * types will be merged.
+ *
+ * @category error handling
+ * @since 1.0.0
+ */
+export const altW =
+  <E2, B>(that: LazyArg<AsyncIterableEither<E2, B>>) =>
+  <E1, A>(fa: AsyncIterableEither<E1, A>): AsyncIterableEither<E2, A | B> =>
+    orElseW<E1, E2, B>(() => that())(fa);
+
+/**
+ * Replaces each `Left` with the elements of `that()`: `that` is called once
+ * for every `Left`. See [`orElse`](#orelse).
+ *
+ * @category error handling
+ * @since 1.0.0
+ */
+export const alt: <E, A>(
+  that: LazyArg<AsyncIterableEither<E, A>>,
+) => (fa: AsyncIterableEither<E, A>) => AsyncIterableEither<E, A> = altW;
+
+/**
+ * @category instances
+ * @since 1.0.0
+ */
+export const Alt: Alt2<URI> = {
+  ...Functor,
+  alt: (fa, that) => alt(that)(fa),
+};
+
+/**
+ * Maps each error through a `Task`.
+ *
+ * @category error handling
+ * @since 1.0.0
+ */
+export const orLeft =
+  <E1, E2>(onLeft: (e: E1) => T.Task<E2>) =>
+  <A>(fa: AsyncIterableEither<E1, A>): AsyncIterableEither<E2, A> =>
+    pipe(
+      fa,
+      AI.flatMapTask((ea: Either<E1, A>): T.Task<Either<E2, A>> =>
+        E.isLeft(ea) ? pipe(onLeft(ea.left), T.map(E.left)) : T.of(ea),
+      ),
+    );
+
+/**
+ * Less strict version of [`filterOrElse`](#filterorelse).
+ *
+ * The `W` suffix (short for **W**idening) means that the error types will be
+ * merged.
+ *
+ * @category filtering
+ * @since 1.0.0
+ */
+export const filterOrElseW: {
+  <A, B extends A, E2>(
+    refinement: Refinement<A, B>,
+    onFalse: (a: A) => E2,
+  ): <E1>(ma: AsyncIterableEither<E1, A>) => AsyncIterableEither<E1 | E2, B>;
+  <A, E2>(
+    predicate: Predicate<A>,
+    onFalse: (a: A) => E2,
+  ): <E1, B extends A>(
+    mb: AsyncIterableEither<E1, B>,
+  ) => AsyncIterableEither<E1 | E2, B>;
+  <A, E2>(
+    predicate: Predicate<A>,
+    onFalse: (a: A) => E2,
+  ): <E1>(ma: AsyncIterableEither<E1, A>) => AsyncIterableEither<E1 | E2, A>;
+} =
+  <A, E2>(predicate: Predicate<A>, onFalse: (a: A) => E2) =>
+  <E1>(ma: AsyncIterableEither<E1, A>): AsyncIterableEither<E1 | E2, A> =>
+    pipe(
+      ma,
+      AI.map((ea: Either<E1, A>): Either<E1 | E2, A> =>
+        E.isLeft(ea) || predicate(ea.right) ? ea : E.left(onFalse(ea.right)),
+      ),
+    );
+
+/**
+ * Turns each `Right` that fails the predicate into a `Left` of `onFalse`.
+ * Unlike [`filter`](#filter), which drops it, the element stays in the
+ * stream, so the folds stop at it.
+ *
+ * @category filtering
+ * @since 1.0.0
+ */
+export const filterOrElse: {
+  <E, A, B extends A>(
+    refinement: Refinement<A, B>,
+    onFalse: (a: A) => E,
+  ): (ma: AsyncIterableEither<E, A>) => AsyncIterableEither<E, B>;
+  <E, A>(
+    predicate: Predicate<A>,
+    onFalse: (a: A) => E,
+  ): <B extends A>(mb: AsyncIterableEither<E, B>) => AsyncIterableEither<E, B>;
+  <E, A>(
+    predicate: Predicate<A>,
+    onFalse: (a: A) => E,
+  ): (ma: AsyncIterableEither<E, A>) => AsyncIterableEither<E, A>;
+} = filterOrElseW;
 
 /**
  * Maps the value to the specified constant value.

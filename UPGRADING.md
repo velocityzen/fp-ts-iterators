@@ -364,6 +364,21 @@ The old names still work in 1.x as aliases. They will be removed in 2.0.0.
   `apSW` and `bindW`; `fromIOEitherK`, `fromTaskOptionK`, `liftNullable` and
   `liftOption`.
 - `AsyncIterableOption`: `fromNullableK`.
+- `alt`, `altW`, `zero` and `guard`, with the `Alt`, `Zero` and `Alternative`
+  instances, in `Iterable` and `AsyncIterable`. `alt` concatenates, as
+  `ReadonlyArray.alt` does. Under parallel pulls `AsyncIterable.alt` reads its
+  second iterable in the order the pulls started, so a `*Par` fold with
+  `keepOrder` gives the first iterable's elements, then the second's.
+- Error recovery in `AsyncIterableEither`, element by element, as `flatMap`
+  handles values: `orElse` and `orElseW` replace each `Left e` with the
+  elements of `onLeft(e)`, and `alt` and `altW` with those of `that()`.
+  `orLeft` maps each error through a `Task`. `filterOrElse` and
+  `filterOrElseW` turn each failing `Right` into a `Left`. Also
+  `flatMapNullable`, `flatMapIO`, `flatMapIOEither` and the `Alt` instance.
+- `AsyncIterableOption`: `alt` and `altW` replace each `None` with the
+  elements of `second()`; the `Alt` and `Zero` instances, `guard`,
+  `flatMapNullable` and `flatMapIO`. There is no `Alternative` instance: `ap`
+  does not distribute over an `alt` that replaces each `None`.
 - The [API reference](https://velocityzen.github.io/fp-ts-iterators/) is now a
   searchable site with light and dark themes.
 

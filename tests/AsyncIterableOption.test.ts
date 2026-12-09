@@ -896,3 +896,86 @@ describe("AsyncIterableOption consistency additions", () => {
     ).toBe("0a1b");
   });
 });
+
+describe("AsyncIterableOption Alt and Zero", () => {
+  const stream = <A>(items: ReadonlyArray<O.Option<A>>) =>
+    AI.fromIterable(items);
+
+  test("alt replaces each None with the elements of second", async () => {
+    let calls = 0;
+    const out = await pipe(
+      stream([O.some(1), O.none, O.some(2), O.none]),
+      AIO.alt(() => {
+        calls++;
+        return calls === 1 ? AIO.someIterable([10, 11]) : AIO.none();
+      }),
+      AI.toArraySeq(),
+    )();
+
+    expect(out).toStrictEqual([
+      O.some(1),
+      O.some(10),
+      O.some(11),
+      O.some(2),
+      O.none,
+    ]);
+    expect(calls).toBe(2);
+  });
+
+  test("altW and the Alt instance", async () => {
+    const out: AsyncIterable<O.Option<number | string>> = pipe(
+      stream<number>([O.none, O.some(1)]),
+      AIO.altW(() => AIO.some("x")),
+    );
+    expect(await AI.toArraySeq()(out)()).toStrictEqual([
+      O.some("x"),
+      O.some(1),
+    ]);
+    expect(
+      await AI.toArraySeq()(
+        AIO.Alt.alt(stream<number>([O.none]), () => AIO.some(2)),
+      )(),
+    ).toStrictEqual([O.some(2)]);
+  });
+
+  test("zero is the identity of alt", async () => {
+    const xs = [O.some(1), O.none, O.some(2)];
+
+    expect(
+      await pipe(stream(xs), AIO.alt(AIO.Zero.zero), AI.toArraySeq())(),
+    ).toStrictEqual(xs);
+    expect(
+      await pipe(
+        AIO.zero<number>(),
+        AIO.alt(() => stream(xs)),
+        AI.toArraySeq(),
+      )(),
+    ).toStrictEqual(xs);
+  });
+
+  test("guard gives Some(undefined) or None", async () => {
+    expect(await AI.toArraySeq()(AIO.guard(true))()).toStrictEqual([
+      O.some(undefined),
+    ]);
+    expect(await AI.toArraySeq()(AIO.guard(false))()).toStrictEqual([O.none]);
+  });
+
+  test("flatMapNullable and flatMapIO", async () => {
+    const source = () => stream([O.some(1), O.some(2), O.none]);
+
+    expect(
+      await pipe(
+        source(),
+        AIO.flatMapNullable((n: number) => (n === 1 ? n * 10 : undefined)),
+        AI.toArraySeq(),
+      )(),
+    ).toStrictEqual([O.some(10), O.none, O.none]);
+    expect(
+      await pipe(
+        source(),
+        AIO.flatMapIO((n: number) => () => n * 10),
+        AI.toArraySeq(),
+      )(),
+    ).toStrictEqual([O.some(10), O.some(20), O.none]);
+  });
+});
