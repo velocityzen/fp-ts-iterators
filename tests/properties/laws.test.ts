@@ -1,11 +1,17 @@
 import * as hegel from "@hegeldev/hegel";
 import * as gs from "@hegeldev/hegel/generators";
+import * as E from "fp-ts/Either";
+import * as O from "fp-ts/Option";
 import { flow, identity, pipe } from "fp-ts/function";
 import { describe, expect, test } from "vitest";
 import * as AI from "../../lib/AsyncIterable";
+import * as AIE from "../../lib/AsyncIterableEither";
+import * as AIO from "../../lib/AsyncIterableOption";
+import * as I from "../../lib/Iterable";
 import {
   drawExpansion,
   drawFunction,
+  drawPredicate,
   limits,
   pullSource,
   sorted,
@@ -151,4 +157,310 @@ describe("Apply", () => {
         ),
       ).toStrictEqual([]);
     }));
+});
+
+// AsyncIterableEither and AsyncIterableOption: the sources mix in Lefts and
+// Nones, and both sides are folded with AI.toArraySeq so every Left and
+// None is compared too.
+
+const toEither =
+  (q: (n: number) => boolean) =>
+  (x: number): E.Either<string, number> =>
+    q(x) ? E.left(`left ${String(x)}`) : E.right(x);
+
+const toOption =
+  (q: (n: number) => boolean) =>
+  (x: number): O.Option<number> =>
+    q(x) ? O.none : O.some(x);
+
+describe("AsyncIterableEither laws", () => {
+  const draw = (tc: hegel.TestCase) =>
+    tc.draw(values, "xs").map(toEither(drawPredicate(tc, "q")));
+  const expand = (tc: hegel.TestCase, label: string) => {
+    const g = drawExpansion(tc, label);
+    const q = drawPredicate(tc, `${label} fails`);
+    return (n: number) => pullSource(g(n).map(toEither(q)));
+  };
+
+  test("Functor identity and composition", () =>
+    hegel.testAsync(async (tc) => {
+      const xs = draw(tc);
+      const f = drawFunction(tc, "f");
+      const g = drawFunction(tc, "g");
+
+      expect(await run(pipe(pullSource(xs), AIE.map(identity)))).toStrictEqual(
+        xs,
+      );
+      expect(
+        await run(pipe(pullSource(xs), AIE.map(flow(f, g)))),
+      ).toStrictEqual(await run(pipe(pullSource(xs), AIE.map(f), AIE.map(g))));
+    }));
+
+  test("Monad identities", () =>
+    hegel.testAsync(async (tc) => {
+      const xs = draw(tc);
+      const a = tc.draw(gs.integers({ minValue: -20, maxValue: 20 }), "a");
+      const f = expand(tc, "f");
+
+      expect(await run(pipe(AIE.of(a), AIE.flatMap(f)))).toStrictEqual(
+        await run(f(a)),
+      );
+      expect(
+        await run(
+          pipe(
+            pullSource(xs),
+            AIE.flatMap((n: number) => AIE.of(n)),
+          ),
+        ),
+      ).toStrictEqual(xs);
+    }));
+
+  test("Monad associativity", () =>
+    hegel.testAsync(async (tc) => {
+      const xs = draw(tc);
+      const f = expand(tc, "f");
+      const g = expand(tc, "g");
+
+      expect(
+        await run(pipe(pullSource(xs), AIE.flatMap(f), AIE.flatMap(g))),
+      ).toStrictEqual(
+        await run(
+          pipe(
+            pullSource(xs),
+            AIE.flatMap((n: number) => pipe(f(n), AIE.flatMap(g))),
+          ),
+        ),
+      );
+    }));
+
+  // fp-ts's EitherT ap turns a Left function into one Left per value, so the
+  // functions are all Rights here; the values still carry Lefts.
+  test("ap agrees with flatMap", () =>
+    hegel.testAsync(async (tc) => {
+      const xs = draw(tc);
+      const count = tc.draw(gs.integers({ minValue: 0, maxValue: 3 }), "fs");
+      const fs = Array.from({ length: count }, (_, i) =>
+        E.right((n: number) => n * 10 + i),
+      );
+
+      expect(
+        await run(pipe(pullSource(fs), AIE.ap(pullSource(xs)))),
+      ).toStrictEqual(
+        await run(
+          pipe(
+            pullSource(fs),
+            AIE.flatMap((f: (n: number) => number) =>
+              pipe(pullSource(xs), AIE.map(f)),
+            ),
+          ),
+        ),
+      );
+    }));
+});
+
+describe("AsyncIterableOption laws", () => {
+  const draw = (tc: hegel.TestCase) =>
+    tc.draw(values, "xs").map(toOption(drawPredicate(tc, "q")));
+  const expand = (tc: hegel.TestCase, label: string) => {
+    const g = drawExpansion(tc, label);
+    const q = drawPredicate(tc, `${label} fails`);
+    return (n: number) => pullSource(g(n).map(toOption(q)));
+  };
+
+  test("Functor identity and composition", () =>
+    hegel.testAsync(async (tc) => {
+      const xs = draw(tc);
+      const f = drawFunction(tc, "f");
+      const g = drawFunction(tc, "g");
+
+      expect(await run(pipe(pullSource(xs), AIO.map(identity)))).toStrictEqual(
+        xs,
+      );
+      expect(
+        await run(pipe(pullSource(xs), AIO.map(flow(f, g)))),
+      ).toStrictEqual(await run(pipe(pullSource(xs), AIO.map(f), AIO.map(g))));
+    }));
+
+  test("Monad identities", () =>
+    hegel.testAsync(async (tc) => {
+      const xs = draw(tc);
+      const a = tc.draw(gs.integers({ minValue: -20, maxValue: 20 }), "a");
+      const f = expand(tc, "f");
+
+      expect(await run(pipe(AIO.of(a), AIO.flatMap(f)))).toStrictEqual(
+        await run(f(a)),
+      );
+      expect(
+        await run(
+          pipe(
+            pullSource(xs),
+            AIO.flatMap((n: number) => AIO.of(n)),
+          ),
+        ),
+      ).toStrictEqual(xs);
+    }));
+
+  test("Monad associativity", () =>
+    hegel.testAsync(async (tc) => {
+      const xs = draw(tc);
+      const f = expand(tc, "f");
+      const g = expand(tc, "g");
+
+      expect(
+        await run(pipe(pullSource(xs), AIO.flatMap(f), AIO.flatMap(g))),
+      ).toStrictEqual(
+        await run(
+          pipe(
+            pullSource(xs),
+            AIO.flatMap((n: number) => pipe(f(n), AIO.flatMap(g))),
+          ),
+        ),
+      );
+    }));
+
+  test("ap agrees with flatMap", () =>
+    hegel.testAsync(async (tc) => {
+      const xs = draw(tc);
+      const count = tc.draw(gs.integers({ minValue: 0, maxValue: 3 }), "fs");
+      const fs = Array.from({ length: count }, (_, i) =>
+        O.some((n: number) => n * 10 + i),
+      );
+
+      expect(
+        await run(pipe(pullSource(fs), AIO.ap(pullSource(xs)))),
+      ).toStrictEqual(
+        await run(
+          pipe(
+            pullSource(fs),
+            AIO.flatMap((f: (n: number) => number) =>
+              pipe(pullSource(xs), AIO.map(f)),
+            ),
+          ),
+        ),
+      );
+    }));
+});
+
+// The sync Iterable instances, compared as arrays.
+
+describe("Iterable laws", () => {
+  const list = <A>(fa: Iterable<A>) => Array.from(fa);
+
+  test("Functor identity and composition", () => {
+    hegel.test((tc) => {
+      const xs = tc.draw(values, "xs");
+      const f = drawFunction(tc, "f");
+      const g = drawFunction(tc, "g");
+
+      expect(list(pipe(xs, I.map(identity)))).toStrictEqual(xs);
+      expect(list(pipe(xs, I.map(flow(f, g))))).toStrictEqual(
+        list(pipe(xs, I.map(f), I.map(g))),
+      );
+    });
+  });
+
+  test("Monad identities and associativity", () => {
+    hegel.test((tc) => {
+      const xs = tc.draw(values, "xs");
+      const a = tc.draw(gs.integers({ minValue: -20, maxValue: 20 }), "a");
+      const f = drawExpansion(tc, "f");
+      const g = drawExpansion(tc, "g");
+
+      expect(list(pipe(I.of(a), I.flatMap(f)))).toStrictEqual(f(a));
+      expect(list(pipe(xs, I.flatMap(I.of)))).toStrictEqual(xs);
+      expect(list(pipe(xs, I.flatMap(f), I.flatMap(g)))).toStrictEqual(
+        list(
+          pipe(
+            xs,
+            I.flatMap((n: number) => pipe(f(n), I.flatMap(g))),
+          ),
+        ),
+      );
+    });
+  });
+
+  test("ap agrees with flatMap and with Array.ap", () => {
+    hegel.test((tc) => {
+      const xs = tc.draw(values, "xs");
+      const count = tc.draw(gs.integers({ minValue: 0, maxValue: 3 }), "fs");
+      const fs = Array.from(
+        { length: count },
+        (_, i) => (n: number) => n * 10 + i,
+      );
+
+      const out = list(pipe(fs, I.ap(xs)));
+      expect(out).toStrictEqual(
+        list(
+          pipe(
+            fs,
+            I.flatMap((f) => pipe(xs, I.map(f))),
+          ),
+        ),
+      );
+      expect(out).toStrictEqual(fs.flatMap((f) => xs.map(f)));
+    });
+  });
+});
+
+// filter and filterMap relate as fp-ts's Filterable laws say, for
+// AsyncIterable and Iterable. Neither module exports a Filterable instance,
+// so the laws are checked on the functions.
+
+describe("filtering laws", () => {
+  const drawPartial = (tc: hegel.TestCase, label: string) => {
+    const p = drawPredicate(tc, `${label} keeps`);
+    const f = drawFunction(tc, label);
+    return (n: number): O.Option<number> => (p(n) ? O.some(f(n)) : O.none);
+  };
+
+  test("AsyncIterable", () =>
+    hegel.testAsync(async (tc) => {
+      const xs = tc.draw(values, "xs");
+      const p = drawPredicate(tc, "p");
+      const f = drawPartial(tc, "f");
+      const g = drawPartial(tc, "g");
+
+      // identity
+      expect(
+        await run(pipe(pullSource(xs), AI.filterMap(O.some))),
+      ).toStrictEqual(xs);
+      // composition
+      expect(
+        await run(pipe(pullSource(xs), AI.filterMap(f), AI.filterMap(g))),
+      ).toStrictEqual(
+        await run(
+          pipe(
+            pullSource(xs),
+            AI.filterMap((n: number) => pipe(f(n), O.flatMap(g))),
+          ),
+        ),
+      );
+      // filter is filterMap with fromPredicate
+      expect(await run(pipe(pullSource(xs), AI.filter(p)))).toStrictEqual(
+        await run(pipe(pullSource(xs), AI.filterMap(O.fromPredicate(p)))),
+      );
+    }));
+
+  test("Iterable", () => {
+    hegel.test((tc) => {
+      const xs = tc.draw(values, "xs");
+      const p = drawPredicate(tc, "p");
+      const f = drawPartial(tc, "f");
+      const g = drawPartial(tc, "g");
+      const list = <A>(fa: Iterable<A>) => Array.from(fa);
+
+      expect(list(pipe(xs, I.filterMap(O.some)))).toStrictEqual(xs);
+      expect(list(pipe(xs, I.filterMap(f), I.filterMap(g)))).toStrictEqual(
+        list(
+          pipe(
+            xs,
+            I.filterMap((n: number) => pipe(f(n), O.flatMap(g))),
+          ),
+        ),
+      );
+      expect(list(pipe(xs, I.filter(p)))).toStrictEqual(
+        list(pipe(xs, I.filterMap(O.fromPredicate(p)))),
+      );
+    });
+  });
 });

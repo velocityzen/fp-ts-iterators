@@ -3,6 +3,7 @@ import * as gs from "@hegeldev/hegel/generators";
 import * as E from "fp-ts/Either";
 import * as N from "fp-ts/number";
 import * as O from "fp-ts/Option";
+import * as T from "fp-ts/Task";
 import { pipe } from "fp-ts/function";
 import { describe, expect, test } from "vitest";
 import * as AI from "../../lib/AsyncIterable";
@@ -53,6 +54,33 @@ const combinators = {
     ),
     model: (xs: Array<number>) =>
       xs.flatMap((n) => Array.from({ length: n % 3 }, (_, i) => n * 10 + i)),
+  },
+  mapWithIndex: {
+    apply: AI.mapWithIndex((i, n: number) => n * 100 + i),
+    model: (xs: Array<number>) => xs.map((n, i) => n * 100 + i),
+  },
+  filterTaskWithIndex: {
+    apply: AI.filterTaskWithIndex((i, n: number) => T.of((n + i) % 3 !== 0)),
+    model: (xs: Array<number>) => xs.filter((n, i) => (n + i) % 3 !== 0),
+  },
+  flatMapTask: {
+    apply: AI.flatMapTask((n: number) => T.of(n * 2)),
+    model: (xs: Array<number>) => xs.map((n) => n * 2),
+  },
+  tapTask: {
+    apply: AI.tapTask((n: number) => T.of(n)),
+    model: (xs: Array<number>) => xs,
+  },
+  unfoldTask: {
+    // each step reads one source element and emits its seed, so pulls that
+    // overlap a step would emit a seed twice
+    apply: (source: AsyncIterable<number>): AsyncIterable<number> => {
+      const next = getAsyncIteratorNextTask(source);
+      return AI.unfoldTask(0, (i: number) =>
+        pipe(next, T.map(O.map((): readonly [number, number] => [i, i + 1]))),
+      );
+    },
+    model: (xs: Array<number>) => xs.map((_, i) => i),
   },
   flatMapIterable: {
     apply: AI.flatMapIterable((n: number) =>
@@ -168,7 +196,7 @@ function deliversEveryValueOnce(name: keyof typeof combinators) {
 describe("concurrent pulls", () => {
   // flatMap used to leave the second of two pulls outstanding at the end of
   // its output waiting for a later pull (MM-1113).
-  test.each(["map", "filter", "flatMap", "flatMapIterable"] as const)(
+  test.each(Object.keys(combinators) as Array<keyof typeof combinators>)(
     "%s delivers every value exactly once",
     (name) => deliversEveryValueOnce(name),
   );

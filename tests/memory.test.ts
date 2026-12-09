@@ -9,6 +9,8 @@ import { simpleFaker } from "@faker-js/faker";
 
 describe("Memory leaks and callstacks", () => {
   test("run iterators with thousands of items", () => {
+    // seeded, so a failure can be reproduced
+    simpleFaker.seed(1101);
     let length = 0;
 
     function makeIterators(i: number, j: number) {

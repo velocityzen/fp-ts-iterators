@@ -1,3 +1,5 @@
+import * as readline from "node:readline";
+import { Readable } from "node:stream";
 import * as hegel from "@hegeldev/hegel";
 import * as gs from "@hegeldev/hegel/generators";
 import * as E from "fp-ts/Either";
@@ -179,5 +181,69 @@ describe("standard async iterables (MM-1094)", () => {
       expect(out).toStrictEqual(
         E.left(new Error(`failed at ${String(failAt)}`)),
       );
+    }));
+});
+
+describe("Node streams as input (MM-1101)", () => {
+  test("fromAsyncIterable reads every element of a Readable, in order under toArrayPar", () =>
+    hegel.testAsync(async (tc) => {
+      const xs = tc.draw(values, "xs");
+      const limit = tc.draw(limits, "limit");
+      const stream = Readable.from(nativeSource(xs, delaysFor(tc, xs.length)), {
+        highWaterMark: 1,
+      });
+
+      const out = await withDeadline(
+        pipe(stream, AI.fromAsyncIterable, AI.toArrayPar(limit))(),
+      );
+
+      expect(out).toStrictEqual(xs);
+    }));
+
+  test("AIE.tryCatch keeps a Readable's error", () =>
+    hegel.testAsync(async (tc) => {
+      const xs = tc.draw(values, "xs");
+      let sent = 0;
+      const stream = new Readable({
+        objectMode: true,
+        read() {
+          if (sent < xs.length) {
+            this.push(xs[sent++]);
+          } else {
+            this.destroy(new Error("broken"));
+          }
+        },
+      });
+
+      const out = await withDeadline(
+        pipe(
+          stream,
+          AI.fromAsyncIterable<number>,
+          AIE.tryCatchToError(),
+          AI.toArraySeq(),
+        )(),
+      );
+
+      expect(out).toStrictEqual([
+        ...xs.map((x) => E.right(x)),
+        E.left(new Error("broken")),
+      ]);
+    }));
+
+  // the README's readline example
+  test("fromAsyncIterable reads the lines of a readline interface", () =>
+    hegel.testAsync(async (tc) => {
+      const lines = tc.draw(values, "xs").map(String);
+      const input = Readable.from([lines.map((line) => `${line}\n`).join("")]);
+
+      const out = await withDeadline(
+        pipe(
+          AI.fromAsyncIterable(readline.createInterface({ input })),
+          AI.filter((line: string) => line.length > 0),
+          AI.toArraySeq(),
+        )(),
+      );
+
+      expect(out).toStrictEqual(lines);
     }));
 });
