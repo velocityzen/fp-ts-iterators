@@ -3,7 +3,7 @@
  *
  * In functional jargon, this module provides a monadic interface over Typescript's Iterable<T>.
  *
- * This nodule does not implements fuctions that would lead to degrading perfomance of Iterable. Any Iterable can be easly converted to Array
+ * This module does not implement functions that would degrade the performance of an Iterable. Any Iterable can easily be converted to an Array.
  *
  * @since 1.0.0
  */

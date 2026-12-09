@@ -333,7 +333,6 @@ export function getOrElse<E, A>(
   onLeft: (e: E) => A,
 ): (ma: AsyncIterableEither<E, A>) => AsyncIterable<A> {
   return match(onLeft, identity);
-  // return AI.map(E.match(onLeft, identity));
 }
 
 /**
@@ -749,8 +748,6 @@ export const fromPredicate: {
     onFalse: (a: A) => E,
   ): (a: A) => AsyncIterableEither<E, A>;
 } = fromPredicate_(FromEither);
-
-/**
 
 /**
  * @category instances

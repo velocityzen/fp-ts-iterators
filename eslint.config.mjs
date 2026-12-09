@@ -1,22 +1,22 @@
 // @ts-check
 import eslint from "@eslint/js";
+import { defineConfig } from "eslint/config";
 import tseslint from "typescript-eslint";
 
-export default tseslint.config(
+export default defineConfig(
   { ignores: ["build/*", "coverage/*"] },
   {
-    files: ["rollup.config.ts", "lib/**/*.ts", "tests/**/*.ts"],
+    files: ["lib/**/*.ts", "tests/**/*.ts"],
     languageOptions: {
       parserOptions: {
         project: "./tsconfig.eslint.json",
-        // projectService: true,
         tsconfigRootDir: import.meta.dirname,
       },
     },
     extends: [
       eslint.configs.recommended,
-      ...tseslint.configs.strictTypeChecked,
-      ...tseslint.configs.stylisticTypeChecked,
+      tseslint.configs.strictTypeChecked,
+      tseslint.configs.stylisticTypeChecked,
       {
         rules: {
           "@typescript-eslint/array-type": "off",
@@ -39,5 +39,5 @@ export default tseslint.config(
         },
       },
     ],
-  }
+  },
 );
