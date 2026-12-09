@@ -104,11 +104,10 @@ describe("Apply", () => {
       expect(sorted(out)).toStrictEqual(sorted(fs.flatMap((f) => xs.map(f))));
     }));
 
-  // MM-1102: ap keeps `i`, `a` and `justStarted` in shared closure state, so
-  // concurrent pulls race. Shrunk counterexample: no values, one function,
-  // limit 2 gives [NaN]: the second pull applies the function to an `a` that
-  // was never set. Flip to `test` when ap drops the shared state.
-  test.fails("ap under toArrayPar, ignoring order (MM-1102)", () =>
+  // ap used to keep `i`, `a` and `justStarted` in shared closure state, so
+  // concurrent pulls raced: no values, one function and limit 2 gave [NaN]
+  // (MM-1102).
+  test("ap under toArrayPar, ignoring order", () =>
     hegel.testAsync(async (tc) => {
       const xs = tc.draw(values, "xs");
       const fs = drawFunctions(tc);
@@ -119,13 +118,10 @@ describe("Apply", () => {
       );
 
       expect(sorted(out)).toStrictEqual(sorted(fs.flatMap((f) => xs.map(f))));
-    }),
-  );
+    }));
 
-  // MM-1102: ap applies "for each value, each function"; fp-ts, Array.ap and
-  // this library's Iterable.ap apply "for each function, each value", which is
-  // what flatMap gives. Flip to `test` when MM-1102 is fixed.
-  test.fails("ap agrees with flatMap (MM-1102)", () =>
+  // Functions first, like Array.ap and Iterable.ap (MM-1102).
+  test("ap agrees with flatMap", () =>
     hegel.testAsync(async (tc) => {
       const xs = tc.draw(values, "xs");
       const fs = drawFunctions(tc);
@@ -142,11 +138,10 @@ describe("Apply", () => {
           ),
         ),
       );
-    }),
-  );
+    }));
 
-  // MM-1112: ap with no functions rejects instead of giving an empty result.
-  test.fails("ap with no functions gives nothing (MM-1112)", () =>
+  // ap with no functions used to reject (MM-1112).
+  test("ap with no functions gives nothing", () =>
     hegel.testAsync(async (tc) => {
       const xs = tc.draw(values, "xs");
 
@@ -155,6 +150,5 @@ describe("Apply", () => {
           pipe(pullSource<(n: number) => number>([]), AI.ap(pullSource(xs))),
         ),
       ).toStrictEqual([]);
-    }),
-  );
+    }));
 });

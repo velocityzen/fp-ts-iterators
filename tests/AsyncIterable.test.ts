@@ -1,3 +1,4 @@
+import * as A from "fp-ts/Array";
 import * as B from "fp-ts/boolean";
 import * as E from "fp-ts/Either";
 import * as N from "fp-ts/number";
@@ -163,7 +164,11 @@ describe("AsyncIterable", () => {
       AI.ap(AI.fromIterable([1, 2, 3])),
       AI.toArraySeq(),
     )();
-    expect(values).toStrictEqual([2, 3, 4, 6, 6, 9]);
+    // functions first, like Array.ap (MM-1102)
+    expect(values).toStrictEqual([2, 4, 6, 3, 6, 9]);
+    expect(values).toStrictEqual(
+      pipe([(x: number) => x * 2, (x: number) => x * 3], A.ap([1, 2, 3])),
+    );
   });
 
   test("apTask", async () => {
@@ -172,7 +177,7 @@ describe("AsyncIterable", () => {
       AI.apTask(AI.fromIterable([1, 2, 3])),
       AI.toArraySeq(),
     )();
-    expect(values).toStrictEqual([2, 3, 4, 6, 6, 9]);
+    expect(values).toStrictEqual([2, 4, 6, 3, 6, 9]);
   });
 
   test("apFirst", async () => {
@@ -181,7 +186,8 @@ describe("AsyncIterable", () => {
       AI.apFirst(AI.fromIterable(["a", "b", "c"])),
       AI.toArraySeq(),
     )();
-    expect(values).toStrictEqual([1, 2, 1, 2, 1, 2]);
+    expect(values).toStrictEqual([1, 1, 1, 2, 2, 2]);
+    expect(values).toStrictEqual(pipe([1, 2], A.apFirst(["a", "b", "c"])));
   });
 
   test("apSecond", async () => {
@@ -190,7 +196,8 @@ describe("AsyncIterable", () => {
       AI.apSecond(AI.fromIterable(["a", "b", "c"])),
       AI.toArraySeq(),
     )();
-    expect(values).toStrictEqual(["a", "a", "b", "b", "c", "c"]);
+    expect(values).toStrictEqual(["a", "b", "c", "a", "b", "c"]);
+    expect(values).toStrictEqual(pipe([1, 2], A.apSecond(["a", "b", "c"])));
   });
 
   test("flatMap", async () => {
@@ -724,5 +731,47 @@ describe("flatMap under concurrent pulls (MM-1113)", () => {
     await expect(test).rejects.toThrow(
       "This should never have happened. Use AsyncIterableEither or AsyncIterableOption tryCatch function to handle errors",
     );
+  });
+});
+
+describe("ap without shared state (MM-1102, MM-1112)", () => {
+  test("no functions gives nothing, without reading the values", async () => {
+    let reads = 0;
+    const values = pipe(
+      AI.fromIterable([1, 2]),
+      AI.tap(() => {
+        reads++;
+        return AI.of(undefined);
+      }),
+    );
+
+    const out = await pipe(
+      AI.fromIterable<(n: number) => number>([]),
+      AI.ap(values),
+      AI.toArraySeq(),
+    )();
+
+    expect(out).toStrictEqual([]);
+    expect(reads).toBe(0);
+  });
+
+  test("concurrent pulls apply every function to every value", async () => {
+    const out = await pipe(
+      AI.fromIterable([(x: number) => x * 2, (x: number) => x * 3]),
+      AI.ap(AI.fromIterable([1, 2, 3])),
+      AI.toArrayPar(4),
+    )();
+
+    expect(out.sort((a, b) => a - b)).toStrictEqual([2, 3, 4, 6, 6, 9]);
+  });
+
+  test("concurrent pulls with no values give nothing", async () => {
+    const out = await pipe(
+      AI.fromIterable([(x: number) => x * 10]),
+      AI.ap(AI.fromIterable<number>([])),
+      AI.toArrayPar(2),
+    )();
+
+    expect(out).toStrictEqual([]);
   });
 });

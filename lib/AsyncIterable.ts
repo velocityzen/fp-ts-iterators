@@ -304,71 +304,62 @@ export const asUnit: <_>(self: AsyncIterable<_>) => AsyncIterable<void> =
  */
 export const flap = flap_(Functor);
 
+// One value per iterator, like every iterable in this library: `f` applied
+// to each of `values`, in order. Each pull claims its index before it waits,
+// so concurrent pulls never share one.
+function applyToEach<A, B>(
+  values: LazyArg<Promise<ReadonlyArray<A>>>,
+  f: (a: A) => B,
+): AsyncIterable<B> {
+  let index = 0;
+
+  return {
+    async *[Symbol.asyncIterator]() {
+      const i = index++;
+      const as = await values();
+
+      if (i < as.length) {
+        yield f(as[i]);
+      }
+    },
+  };
+}
+
 /**
+ * Applies every function to every value, functions first, like `Array.ap`:
+ * the same as `flatMap((f) => map(f)(fa))`. `fa` is read to the end once,
+ * when the first function arrives, because every function needs all of its
+ * values. Nothing is read from `fa` when there are no functions.
+ *
  * @category apply
  * @since 1.0.0
  */
 export const ap =
   <A>(fa: AsyncIterable<A>) =>
   <B>(fab: AsyncIterable<(a: A) => B>): AsyncIterable<B> => {
-    const fabTask = pipe(fab, toArraySeq());
+    let values: Promise<ReadonlyArray<A>> | undefined;
+    const getValues = () => (values ??= toArraySeq<A>()(fa)());
 
-    let fabPromise: undefined | ReturnType<typeof fabTask>;
-    let fabs: undefined | Array<(a: A) => B>;
-    let i = 0;
-    let a: A;
-    let justStarted = true;
-
-    return {
-      async *[Symbol.asyncIterator]() {
-        fabPromise ??= fabTask();
-        fabs ??= await fabPromise;
-
-        if (i === fabs.length || justStarted) {
-          i = 0;
-          justStarted = false;
-          for await (a of fa) {
-            yield fabs[i++](a);
-          }
-        } else {
-          yield fabs[i++](a);
-        }
-      },
-    };
+    return pipe(
+      fab,
+      flatMap((f) => applyToEach(getValues, f)),
+    );
   };
 
 /**
+ * Like `ap`, for functions that return a `Task`.
+ *
  * @category apply
  * @since 1.0.0
  */
 export const apTask =
   <A>(fa: AsyncIterable<A>) =>
-  <B>(fab: AsyncIterable<(a: A) => T.Task<B>>): AsyncIterable<B> => {
-    const fabTask = pipe(fab, toArraySeq());
-
-    let fabPromise: undefined | ReturnType<typeof fabTask>;
-    let fabs: undefined | Array<(a: A) => T.Task<B>>;
-    let i = 0;
-    let a: A;
-    let justStarted = true;
-
-    return {
-      async *[Symbol.asyncIterator]() {
-        fabPromise ??= fabTask();
-        fabs ??= await fabPromise;
-
-        if (i === fabs.length || justStarted) {
-          justStarted = false;
-          i = 0;
-          for await (a of fa) {
-            yield await fabs[i++](a)();
-          }
-        } else {
-          yield await fabs[i++](a)();
-        }
-      },
-    };
-  };
+  <B>(fab: AsyncIterable<(a: A) => T.Task<B>>): AsyncIterable<B> =>
+    pipe(
+      fab,
+      ap(fa),
+      flatMapTask((task) => task),
+    );
 
 /**
  * @category instances
