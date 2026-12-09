@@ -8,6 +8,7 @@ import { Eq, contramap } from "fp-ts/Eq";
 import { identity, pipe } from "fp-ts/function";
 import { describe, expect, test } from "vitest";
 import * as AI from "../lib/AsyncIterable";
+import { getAsyncIteratorNextTask } from "../lib/AsyncIterableReduce";
 import {
   createTestAsyncIterable,
   createTestAsyncIterableWithError,
@@ -691,5 +692,37 @@ describe("flatMap over an empty source (MM-1111)", () => {
 
     expect(await AI.toArraySeq<number>()(output)()).toStrictEqual([10]);
     expect(await AI.toArraySeq<number>()(output)()).toStrictEqual([]);
+  });
+});
+
+describe("flatMap under concurrent pulls (MM-1113)", () => {
+  test("pulls started together all settle at the end of the output", async () => {
+    const next = pipe(
+      AI.fromIterable([1, 2]),
+      AI.flatMap((a: number) => AI.fromIterable([a * 10])),
+      getAsyncIteratorNextTask,
+    );
+
+    const pulls = await Promise.all([next(), next(), next(), next()]);
+
+    expect(
+      pulls
+        .filter(O.isSome)
+        .map((o) => o.value)
+        .sort(),
+    ).toStrictEqual([10, 20]);
+    expect(pulls.filter(O.isNone)).toHaveLength(2);
+  });
+
+  test("an error in an inner iterable rejects a pull", async () => {
+    const test = pipe(
+      AI.fromIterable([1]),
+      AI.flatMap(() => createTestAsyncIterableWithError()),
+      AI.toArraySeq(),
+    );
+
+    await expect(test).rejects.toThrow(
+      "This should never have happened. Use AsyncIterableEither or AsyncIterableOption tryCatch function to handle errors",
+    );
   });
 });

@@ -153,17 +153,11 @@ function deliversEveryValueOnce(name: keyof typeof combinators) {
 }
 
 describe("concurrent pulls", () => {
-  test.each(["map", "filter"] as const)(
+  // flatMap used to leave the second of two pulls outstanding at the end of
+  // its output waiting for a later pull (MM-1113).
+  test.each(["map", "filter", "flatMap"] as const)(
     "%s delivers every value exactly once",
     (name) => deliversEveryValueOnce(name),
-  );
-
-  // MM-1113: with two pulls outstanding at the end of a flatMap output, the
-  // second only settles once a later pull starts. Shrunk counterexample: one
-  // element, two pulls, then the source answers everything. Flip to `test`
-  // when MM-1113 is fixed.
-  test.fails("flatMap delivers every value exactly once (MM-1113)", () =>
-    deliversEveryValueOnce("flatMap"),
   );
 
   test("toArrayPar collects every value, whatever order pulls finish in", () =>

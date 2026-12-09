@@ -407,101 +407,103 @@ export const Applicative: Applicative1<URI> = {
 export const flatMap =
   <A, B>(f: (a: A) => AsyncIterable<B>) =>
   (fa: AsyncIterable<A>): AsyncIterable<B> => {
+    const nextInner = pipe(fa, getAsyncIteratorNextTask, TO.map(f));
+    // inner iterables still being read, oldest first
+    const inners: T.Task<O.Option<B>>[] = [];
+    // values read before any pull asked for them
     const buffer: B[] = [];
-    const toBufferQueue: T.Task<O.Option<B>>[] = [];
-    const fromBufferQueue: ((b: O.Option<B>) => void)[] = [];
+    // errors no pull has been told about yet
+    const errors: unknown[] = [];
+    // pulls waiting for a value, oldest first
+    const waiting: {
+      resolve: (b: O.Option<B>) => void;
+      reject: (error: unknown) => void;
+    }[] = [];
+    let isOuterDone = false;
+    let reading = 0;
 
-    const nextAIFB = pipe(fa, getAsyncIteratorNextTask, TO.map(f));
-    let isNextAIFBDone = false;
-    let waitingForValues = 0; // fight against race conditions
+    // Reads at most one value: from the oldest inner iterable, after taking
+    // the next one from the outer source if there is none.
+    async function read(): Promise<void> {
+      if (!isOuterDone && inners.length === 0) {
+        const maybeInner = await nextInner();
 
-    async function toBuffer() {
-      if (!isNextAIFBDone && toBufferQueue.length === 0) {
-        waitingForValues++;
-        const maybeAIB = await nextAIFB();
-        waitingForValues--;
-
-        if (O.isSome(maybeAIB)) {
-          const nextAIB = getAsyncIteratorNextTask(maybeAIB.value);
-          toBufferQueue.push(nextAIB);
+        if (O.isSome(maybeInner)) {
+          inners.push(getAsyncIteratorNextTask(maybeInner.value));
         } else {
-          isNextAIFBDone = true;
+          isOuterDone = true;
         }
       }
 
-      if (toBufferQueue.length === 0) {
-        // nothing left to read: answer the waiting pulls, with None if
-        // nothing else is in flight
-        dispatchFromBuffer();
+      if (inners.length === 0) {
         return;
       }
 
-      const nextAIB = toBufferQueue[0];
-      waitingForValues++;
-      const maybeB = await nextAIB();
-      waitingForValues--;
+      const inner = inners[0];
+      const maybeB = await inner();
 
       if (O.isSome(maybeB)) {
         buffer.push(maybeB.value);
       } else {
-        const i = toBufferQueue.findIndex((aib) => aib === nextAIB);
+        // another read may have seen this inner end already
+        const i = inners.indexOf(inner);
         if (i !== -1) {
-          toBufferQueue.splice(i, 1);
-        }
-
-        if (
-          !isNextAIFBDone ||
-          (buffer.length === 0 && toBufferQueue.length > 0)
-        ) {
-          await toBuffer();
+          inners.splice(i, 1);
         }
       }
-
-      dispatchFromBuffer();
     }
 
-    function dispatchFromBuffer() {
-      if (buffer.length > 0) {
-        const fromTasks = fromBufferQueue.splice(0, buffer.length);
-        const values = buffer.splice(0, fromTasks.length);
-
-        pipe(
-          fromTasks,
-          A.zip(values),
-          A.map(([task, value]) => {
-            task(O.some(value));
-          }),
-        );
-      }
-
-      if (
-        waitingForValues > 0 ||
-        toBufferQueue.length > 0 ||
-        buffer.length > 0
-      ) {
-        return;
-      }
-
-      const hopeless = fromBufferQueue.splice(0);
-      hopeless.forEach((task) => {
-        task(O.none);
-      });
-    }
-
-    function addToFromBufferQueue() {
-      return new Promise<O.Option<B>>((resolve) =>
-        fromBufferQueue.push(resolve),
+    function startRead() {
+      reading++;
+      read().then(
+        () => {
+          reading--;
+          settle();
+        },
+        (error: unknown) => {
+          reading--;
+          errors.push(error);
+          settle();
+        },
       );
     }
 
-    async function next(): Promise<O.Option<B>> {
-      if (buffer.length > 0) {
-        return O.some(buffer.shift() as B);
+    // Answers waiting pulls with errors and buffered values, keeps one read
+    // in flight for every pull still waiting, and answers the rest with None
+    // once there is nothing left to read. Runs after every pull and every
+    // read, so a waiting pull never depends on a later pull to settle.
+    function settle() {
+      const failed = Math.min(waiting.length, errors.length);
+      pipe(waiting.splice(0, failed), A.zip(errors.splice(0, failed))).forEach(
+        ([pull, error]) => {
+          pull.reject(error);
+        },
+      );
+
+      const answered = Math.min(waiting.length, buffer.length);
+      pipe(
+        waiting.splice(0, answered),
+        A.zip(buffer.splice(0, answered)),
+      ).forEach(([pull, value]) => {
+        pull.resolve(O.some(value));
+      });
+
+      while (reading < waiting.length && (!isOuterDone || inners.length > 0)) {
+        startRead();
       }
 
-      const fromBuffer = addToFromBufferQueue();
-      await toBuffer();
-      return fromBuffer;
+      if (reading === 0 && isOuterDone && inners.length === 0) {
+        waiting.splice(0).forEach((pull) => {
+          pull.resolve(O.none);
+        });
+      }
+    }
+
+    function next(): Promise<O.Option<B>> {
+      return new Promise((resolve, reject) => {
+        waiting.push({ resolve, reject });
+        settle();
+      });
     }
 
     return {
