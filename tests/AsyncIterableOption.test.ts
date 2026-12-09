@@ -1,17 +1,18 @@
 import * as A from "fp-ts/Array";
-import * as O from "fp-ts/Option";
 import * as E from "fp-ts/Either";
+import { identity, pipe } from "fp-ts/function";
+import * as N from "fp-ts/number";
+import * as O from "fp-ts/Option";
 import * as T from "fp-ts/Task";
-import * as TO from "fp-ts/TaskOption";
 import * as TE from "fp-ts/TaskEither";
-import { pipe } from "fp-ts/function";
-import * as AI from "../lib/AsyncIterable";
-import * as AIO from "../lib/AsyncIterableOption";
-import * as AIE from "../lib/AsyncIterableEither";
-import { createTestAsyncIterable } from "./helpers";
+import * as TO from "fp-ts/TaskOption";
 import { describe, expect, test } from "vitest";
+import * as AI from "../lib/AsyncIterable";
+import * as AIE from "../lib/AsyncIterableEither";
+import * as AIO from "../lib/AsyncIterableOption";
+import { createTestAsyncIterable } from "./helpers";
 
-describe("AsyncIterableEither", () => {
+describe("AsyncIterableOptions", () => {
   test("tryCatch with no error", () => {
     const test = pipe(
       createTestAsyncIterable(),
@@ -145,6 +146,27 @@ describe("AsyncIterableEither", () => {
         expect(values).toStrictEqual([O.none, O.none, O.some(2)]);
       }),
     )();
+  });
+
+  test("flatMapIterable / empty item / par", () => {
+    const start = [O.some([1, 2]), O.none, O.some([]), O.some([4, 5])];
+
+    const test = pipe(
+      AI.fromIterable(start),
+      AIO.flatMapIterable(identity),
+      AI.toArrayPar(10),
+      T.map((value) => {
+        expect(value.length).toBe(5);
+
+        expect(value.filter(O.isNone).length).toStrictEqual(1);
+
+        const m = A.getDifferenceMagma(N.Eq);
+        const d = m.concat(A.compact(value), [1, 2, 4, 5]);
+        expect(d).toStrictEqual([]);
+      }),
+    );
+
+    return test();
   });
 
   test("flatMapTask", () => {

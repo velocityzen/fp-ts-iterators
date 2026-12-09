@@ -420,6 +420,20 @@ export const flatMap: {
  * @category sequencing
  * @since 1.0.0
  */
+export const flatMapIterable =
+  <A, B>(f: (a: A) => Iterable<B>) =>
+  (ma: AsyncIterableOption<A>): AsyncIterableOption<B> =>
+    pipe(
+      ma,
+      AI.flatMapIterable((o) =>
+        O.isNone(o) ? I.of(o) : pipe(o.value, f, I.map(O.some)),
+      ),
+    );
+
+/**
+ * @category sequencing
+ * @since 1.0.0
+ */
 export const flatMapEither =
   <E, A, B>(f: (a: A) => Either<E, B>) =>
   (fa: AsyncIterableOption<A>): AsyncIterableOption<B> => {
