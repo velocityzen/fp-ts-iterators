@@ -56,6 +56,15 @@ const combinators = {
     model: (xs: Array<number>) =>
       xs.flatMap((n) => Array.from({ length: n % 3 }, (_, i) => n * 10 + i)),
   },
+  "flatMap, keeping order": {
+    apply: AI.flatMap(
+      (n: number) =>
+        pullSource(Array.from({ length: n % 3 }, (_, i) => n * 10 + i)),
+      { keepOrder: true },
+    ),
+    model: (xs: Array<number>) =>
+      xs.flatMap((n) => Array.from({ length: n % 3 }, (_, i) => n * 10 + i)),
+  },
   mapWithIndex: {
     apply: AI.mapWithIndex((i, n: number) => n * 100 + i),
     model: (xs: Array<number>) => xs.map((n, i) => n * 100 + i),

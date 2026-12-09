@@ -84,14 +84,6 @@ export function limitsFor(length: number, max = Number.MAX_SAFE_INTEGER) {
   );
 }
 
-/**
- * flatMap keeps a read in flight for every waiting pull, so under a limit L
- * it does work in proportion to L times the elements, and keeps doing it after
- * a fold has rejected (MM-1167). Its properties stop at 1,000 until that is
- * fixed, so one case's leftover work can't starve the next.
- */
-export const flatMapMaxLimit = 1000;
-
 const delayPolicies = [
   "random",
   "none",

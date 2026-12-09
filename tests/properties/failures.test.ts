@@ -13,7 +13,6 @@ import {
   drawSource,
   elements,
   failingSource,
-  flatMapMaxLimit,
   hops,
   limitsFor,
   sameValueZero,
@@ -63,6 +62,14 @@ const combinators: Record<
       boom(n);
       return AI.of(n);
     }),
+  "flatMap, keeping order": (boom) =>
+    AI.flatMap(
+      (n: number) => {
+        boom(n);
+        return AI.of(n);
+      },
+      { keepOrder: true },
+    ),
   flatMapIterable: (boom) =>
     AI.flatMapIterable((n: number) => {
       boom(n);
@@ -107,13 +114,7 @@ describe("a function that throws (MM-1169)", () => {
             throw error;
           }
         };
-        const limit = tc.draw(
-          limitsFor(
-            xs.length,
-            name === "flatMap" ? flatMapMaxLimit : undefined,
-          ),
-          "limit",
-        );
+        const limit = tc.draw(limitsFor(xs.length), "limit");
         const source = drawSource(tc, xs);
 
         const outcome = await withDeadline(

@@ -93,6 +93,8 @@ Added in v1.0.0
   - [mapWithIndex](#mapwithindex)
   - [transform](#transform)
   - [transformTask](#transformtask)
+- [model](#model)
+  - [OrderOptions (interface)](#orderoptions-interface)
 - [sequencing](#sequencing)
   - [flatMap](#flatmap)
   - [flatMapIterable](#flatmapiterable)
@@ -702,9 +704,10 @@ Collects the values into an Array, pulling up to `limit` at a time.
 
 The values come in the order their pulls started, whatever order the pulls
 finish in. For a source read directly, or through one-to-one combinators
-such as `map` and `flatMapTask`, that is the source order, the same as
-`toArraySeq`. Combinators that skip or expand elements (`filter`,
-`flatMap`) can hand out elements in a different order under parallel pulls.
+such as `map` and `flatMapTask`, or through `flatMap`, that is the source
+order, the same as `toArraySeq`. Combinators that skip or expand elements
+as their reads finish (`filter`, `flatMapIterable`) can hand out elements in
+a different order under parallel pulls.
 
 **Signature**
 
@@ -961,14 +964,53 @@ export declare function transformTask<A, B>(transform: (a: A) => T.Task<O.Option
 
 Added in v1.0.0
 
-# sequencing
+# model
 
-## flatMap
+## OrderOptions (interface)
+
+Options for combinators and folds that can keep source order under
+parallel pulls, at some cost.
+
+- keepOrder: hand out values in source order. Off by default: values come
+  as their reads finish.
 
 **Signature**
 
 ```ts
-export declare const flatMap: <A, B>(f: (a: A) => AsyncIterable<B>) => (fa: AsyncIterable<A>) => AsyncIterable<B>
+export interface OrderOptions {
+  readonly keepOrder?: boolean
+}
+```
+
+Added in v0.7.0
+
+# sequencing
+
+## flatMap
+
+Reads the inner iterable `f` returns for each element.
+
+With one pull at a time the values come in source order: each inner
+iterable's values in order, then the next one's. Under parallel pulls they
+come as their reads finish, so values from neighbouring inner iterables can
+come interleaved. With `{ keepOrder: true }` they come in source order
+whatever the parallel limit: later inner iterables are read ahead and their
+values held until they are due, at most one for every waiting pull. That
+costs little with a few parallel pulls and up to about half again with
+dozens.
+
+An inner iterable gets one read at a time at first and one more for every
+value it brings, so whatever the limit it is read at most about twice its
+length times. An error from the source, from `f` or from an inner iterable
+rejects one pull, and the stream goes on.
+
+**Signature**
+
+```ts
+export declare const flatMap: <A, B>(
+  f: (a: A) => AsyncIterable<B>,
+  options?: OrderOptions | undefined
+) => (fa: AsyncIterable<A>) => AsyncIterable<B>
 ```
 
 Added in v1.0.0

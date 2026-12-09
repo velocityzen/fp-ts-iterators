@@ -450,115 +450,410 @@ export const Applicative: Applicative1<URI> = {
 };
 
 /**
+ * Options for combinators and folds that can keep source order under
+ * parallel pulls, at some cost.
+ *
+ * - keepOrder: hand out values in source order. Off by default: values come
+ *   as their reads finish.
+ *
+ * @category model
+ * @since 0.7.0
+ */
+export interface OrderOptions {
+  readonly keepOrder?: boolean;
+}
+
+/**
+ * Reads the inner iterable `f` returns for each element.
+ *
+ * With one pull at a time the values come in source order: each inner
+ * iterable's values in order, then the next one's. Under parallel pulls they
+ * come as their reads finish, so values from neighbouring inner iterables can
+ * come interleaved. With `{ keepOrder: true }` they come in source order
+ * whatever the parallel limit: later inner iterables are read ahead and their
+ * values held until they are due, at most one for every waiting pull. That
+ * costs little with a few parallel pulls and up to about half again with
+ * dozens.
+ *
+ * An inner iterable gets one read at a time at first and one more for every
+ * value it brings, so whatever the limit it is read at most about twice its
+ * length times. An error from the source, from `f` or from an inner iterable
+ * rejects one pull, and the stream goes on.
+ *
  * @category sequencing
  * @since 1.0.0
  */
 export const flatMap =
-  <A, B>(f: (a: A) => AsyncIterable<B>) =>
-  (fa: AsyncIterable<A>): AsyncIterable<B> => {
-    const nextOuter = getAsyncIteratorNextTask(fa);
-    const nextInner = (): Promise<O.Option<AsyncIterable<B>>> =>
-      nextOuter().then(O.map(f));
-    // inner iterables still being read, oldest first
-    const inners: T.Task<O.Option<B>>[] = [];
-    // values read before any pull asked for them
-    const buffer: B[] = [];
-    // errors no pull has been told about yet
-    const errors: unknown[] = [];
-    // pulls waiting for a value, oldest first
-    const waiting: {
-      resolve: (b: O.Option<B>) => void;
-      reject: (error: unknown) => void;
-    }[] = [];
-    let isOuterDone = false;
-    let reading = 0;
+  <A, B>(f: (a: A) => AsyncIterable<B>, options?: OrderOptions) =>
+  (fa: AsyncIterable<A>): AsyncIterable<B> =>
+    options?.keepOrder === true ? flatMapInOrder(f, fa) : flatMapAsRead(f, fa);
 
-    // Reads at most one value: from the oldest inner iterable, after taking
-    // the next one from the outer source if there is none.
-    async function read(): Promise<void> {
-      if (!isOuterDone && inners.length === 0) {
-        const maybeInner = await nextInner();
+// flatMap, handing out values as their reads finish
+function flatMapAsRead<A, B>(
+  f: (a: A) => AsyncIterable<B>,
+  fa: AsyncIterable<A>,
+): AsyncIterable<B> {
+  const nextOuter = getAsyncIteratorNextTask(fa);
+  // inner iterables not yet seen to end, oldest first. Pulls past an inner's
+  // end come back empty, so `allowed` starts at one read in flight and grows
+  // by one for every value it brings: its reads double while it has values,
+  // and when it ends at most about its length are wasted, not one for every
+  // waiting pull (MM-1167).
+  const inners: {
+    pull: T.Task<O.Option<B>>;
+    reading: number;
+    allowed: number;
+  }[] = [];
+  // values read before any pull asked for them
+  const buffer: B[] = [];
+  // errors no pull has been told about yet
+  const errors: unknown[] = [];
+  // pulls waiting for a value, oldest first
+  const waiting: {
+    resolve: (b: O.Option<B>) => void;
+    reject: (error: unknown) => void;
+  }[] = [];
+  let isOuterDone = false;
+  // reads in flight, on the source and on inner iterables
+  let reading = 0;
 
-        if (O.isSome(maybeInner)) {
-          inners.push(getAsyncIteratorNextTask(maybeInner.value));
-        } else {
+  function readOuter() {
+    reading++;
+    nextOuter().then(
+      (maybeA) => {
+        reading--;
+        if (O.isNone(maybeA)) {
           isOuterDone = true;
+        } else {
+          try {
+            inners.push({
+              pull: getAsyncIteratorNextTask(f(maybeA.value)),
+              reading: 0,
+              allowed: 1,
+            });
+          } catch (error) {
+            errors.push(error);
+          }
         }
-      }
-
-      if (inners.length === 0) {
-        return;
-      }
-
-      const inner = inners[0];
-      const maybeB = await inner();
-
-      if (O.isSome(maybeB)) {
-        buffer.push(maybeB.value);
-      } else {
-        // another read may have seen this inner end already
-        const i = inners.indexOf(inner);
-        if (i !== -1) {
-          inners.splice(i, 1);
-        }
-      }
-    }
-
-    function startRead() {
-      reading++;
-      read().then(
-        () => {
-          reading--;
-          settle();
-        },
-        (error: unknown) => {
-          reading--;
-          errors.push(error);
-          settle();
-        },
-      );
-    }
-
-    // Answers waiting pulls with errors and buffered values, keeps one read
-    // in flight for every pull still waiting, and answers the rest with None
-    // once there is nothing left to read. Runs after every pull and every
-    // read, so a waiting pull never depends on a later pull to settle.
-    function settle() {
-      const failed = Math.min(waiting.length, errors.length);
-      pipe(waiting.splice(0, failed), A.zip(errors.splice(0, failed))).forEach(
-        ([pull, error]) => {
-          pull.reject(error);
-        },
-      );
-
-      const answered = Math.min(waiting.length, buffer.length);
-      pipe(
-        waiting.splice(0, answered),
-        A.zip(buffer.splice(0, answered)),
-      ).forEach(([pull, value]) => {
-        pull.resolve(O.some(value));
-      });
-
-      while (reading < waiting.length && (!isOuterDone || inners.length > 0)) {
-        startRead();
-      }
-
-      if (reading === 0 && isOuterDone && inners.length === 0) {
-        waiting.splice(0).forEach((pull) => {
-          pull.resolve(O.none);
-        });
-      }
-    }
-
-    function next(): Promise<O.Option<B>> {
-      return new Promise((resolve, reject) => {
-        waiting.push({ resolve, reject });
         settle();
-      });
+      },
+      (error: unknown) => {
+        reading--;
+        errors.push(error);
+        settle();
+      },
+    );
+  }
+
+  function readInner(inner: (typeof inners)[number]) {
+    reading++;
+    inner.reading++;
+    inner.pull().then(
+      (maybeB) => {
+        reading--;
+        inner.reading--;
+        if (O.isSome(maybeB)) {
+          inner.allowed++;
+          buffer.push(maybeB.value);
+        } else {
+          // reads still in flight on it may bring values, or end too
+          const i = inners.indexOf(inner);
+          if (i !== -1) {
+            inners.splice(i, 1);
+          }
+        }
+        settle();
+      },
+      (error: unknown) => {
+        reading--;
+        inner.reading--;
+        errors.push(error);
+        settle();
+      },
+    );
+  }
+
+  // Answers waiting pulls with errors and buffered values, keeps one read in
+  // flight for every pull still waiting (on the oldest inner iterable with
+  // room, or else on the source), and answers the rest with None once there
+  // is nothing left to read. Runs after every pull and every read, so a
+  // waiting pull never depends on a later pull to settle.
+  function settle() {
+    while (waiting.length > 0 && errors.length > 0) {
+      waiting.shift()?.reject(errors.shift());
     }
 
-    return fromPull(next);
-  };
+    while (waiting.length > 0 && buffer.length > 0) {
+      waiting.shift()?.resolve(O.some(buffer.shift() as B));
+    }
+
+    let i = 0;
+    while (reading < waiting.length) {
+      while (i < inners.length && inners[i].reading >= inners[i].allowed) {
+        i++;
+      }
+
+      if (i < inners.length) {
+        readInner(inners[i]);
+      } else if (!isOuterDone) {
+        readOuter();
+      } else {
+        break;
+      }
+    }
+
+    if (reading === 0 && isOuterDone && inners.length === 0) {
+      waiting.splice(0).forEach((pull) => {
+        pull.resolve(O.none);
+      });
+    }
+  }
+
+  function next(): Promise<O.Option<B>> {
+    return new Promise((resolve, reject) => {
+      waiting.push({ resolve, reject });
+      settle();
+    });
+  }
+
+  return fromPull(next);
+}
+
+// What one read of an inner iterable brought: a value, its end, or an error.
+type InnerRead<B> =
+  O.Option<B> | { readonly _tag: "Failed"; readonly error: unknown };
+
+interface Inner<B> {
+  readonly _tag: "Inner";
+  readonly pull: T.Task<O.Option<B>>;
+  // reads started, so the next read's position, and the next position to
+  // hand out
+  started: number;
+  delivered: number;
+  reading: number;
+  // reads it may have in flight: one at first, and one more for every value
+  // it brings
+  allowed: number;
+  // the first position that came back empty
+  end: number;
+  // what reads brought, from the next position to hand out on
+  readonly reads: (InnerRead<B> | undefined)[];
+}
+
+// One source element, in source order: being read, failed to read or to map,
+// the end of the source, or an inner iterable.
+type FlatMapSlot<B> =
+  | { readonly _tag: "Pending" }
+  | { readonly _tag: "Failed"; readonly error: unknown }
+  | { readonly _tag: "End" }
+  | Inner<B>;
+
+// flatMap, handing out values in source order
+function flatMapInOrder<A, B>(
+  f: (a: A) => AsyncIterable<B>,
+  fa: AsyncIterable<A>,
+): AsyncIterable<B> {
+  const nextOuter = getAsyncIteratorNextTask(fa);
+  // one for every source element read or being read, oldest first, until
+  // its values are all handed out. Boxed, so a read can fill in its slot.
+  const slots: { slot: FlatMapSlot<B> }[] = [];
+  // pulls waiting for a value, oldest first
+  const waiting: {
+    resolve: (b: O.Option<B>) => void;
+    reject: (error: unknown) => void;
+  }[] = [];
+  let isOuterDone = false;
+  // reads in flight, on the source and on inner iterables
+  let reading = 0;
+  // values and errors read but not yet handed out
+  let held = 0;
+
+  function readOuter() {
+    const box: { slot: FlatMapSlot<B> } = { slot: { _tag: "Pending" } };
+    slots.push(box);
+    reading++;
+    nextOuter().then(
+      (maybeA) => {
+        reading--;
+        if (O.isNone(maybeA)) {
+          isOuterDone = true;
+          box.slot = { _tag: "End" };
+        } else {
+          try {
+            box.slot = {
+              _tag: "Inner",
+              pull: getAsyncIteratorNextTask(f(maybeA.value)),
+              started: 0,
+              delivered: 0,
+              reading: 0,
+              allowed: 1,
+              end: Infinity,
+              reads: [],
+            };
+          } catch (error) {
+            held++;
+            box.slot = { _tag: "Failed", error };
+          }
+        }
+        settle();
+      },
+      (error: unknown) => {
+        reading--;
+        held++;
+        box.slot = { _tag: "Failed", error };
+        settle();
+      },
+    );
+  }
+
+  function readInner(inner: Inner<B>) {
+    const at = inner.started++;
+    reading++;
+    inner.reading++;
+    inner.pull().then(
+      (maybeB) => {
+        reading--;
+        inner.reading--;
+        if (O.isSome(maybeB)) {
+          inner.allowed++;
+        }
+        record(inner, at, maybeB);
+        settle();
+      },
+      (error: unknown) => {
+        reading--;
+        inner.reading--;
+        record(inner, at, { _tag: "Failed", error });
+        settle();
+      },
+    );
+  }
+
+  function record(inner: Inner<B>, at: number, read: InnerRead<B>) {
+    // reads past the end come back empty; anything else there is dropped
+    if (at >= inner.end) {
+      return;
+    }
+
+    const i = at - inner.delivered;
+
+    if (read._tag === "None") {
+      inner.end = at;
+      inner.reads.splice(i + 1).forEach((later) => {
+        if (later !== undefined && later._tag !== "None") {
+          held--;
+        }
+      });
+    } else {
+      held++;
+    }
+
+    inner.reads[i] = read;
+  }
+
+  function hasRoom(slot: FlatMapSlot<B>): slot is Inner<B> {
+    return (
+      slot._tag === "Inner" &&
+      slot.end === Infinity &&
+      slot.reading < slot.allowed
+    );
+  }
+
+  // Hands out what was read, in source order. Then keeps the oldest slot
+  // read, one read for every waiting pull as far as its ramp allows, and
+  // reads ahead while reads in flight and values held are fewer than the
+  // waiting pulls. Answers every waiting pull with None once the source's
+  // end is due. Runs after every pull and every read, so a waiting pull
+  // never depends on a later pull to settle.
+  function settle() {
+    while (waiting.length > 0 && slots.length > 0) {
+      const head = slots[0].slot;
+
+      if (head._tag === "Failed") {
+        slots.shift();
+        held--;
+        waiting.shift()?.reject(head.error);
+      } else if (head._tag === "Inner") {
+        const read = head.reads[0];
+        if (read === undefined) {
+          break;
+        }
+
+        head.reads.shift();
+        head.delivered++;
+        if (read._tag === "None") {
+          slots.shift();
+        } else {
+          held--;
+          if (read._tag === "Some") {
+            waiting.shift()?.resolve(read);
+          } else {
+            waiting.shift()?.reject(read.error);
+          }
+        }
+      } else {
+        break;
+      }
+    }
+
+    if (waiting.length === 0) {
+      return;
+    }
+
+    const head = slots.length > 0 ? slots[0].slot : undefined;
+
+    if (head?._tag === "End") {
+      waiting.splice(0).forEach((pull) => {
+        pull.resolve(O.none);
+      });
+      return;
+    }
+
+    if (head === undefined) {
+      if (!isOuterDone) {
+        readOuter();
+      }
+    } else if (head._tag === "Inner") {
+      while (
+        reading < waiting.length &&
+        head.end === Infinity &&
+        head.reading < head.allowed
+      ) {
+        readInner(head);
+      }
+
+      // held values further on must not keep the oldest slot unread
+      if (head.started === head.delivered) {
+        readInner(head);
+      }
+    }
+
+    let scan = 0;
+    while (reading + held < waiting.length) {
+      while (scan < slots.length && !hasRoom(slots[scan].slot)) {
+        scan++;
+      }
+
+      const slot = scan < slots.length ? slots[scan].slot : undefined;
+      if (slot !== undefined && hasRoom(slot)) {
+        readInner(slot);
+      } else if (!isOuterDone) {
+        readOuter();
+      } else {
+        break;
+      }
+    }
+  }
+
+  function next(): Promise<O.Option<B>> {
+    return new Promise((resolve, reject) => {
+      waiting.push({ resolve, reject });
+      settle();
+    });
+  }
+
+  return fromPull(next);
+}
 
 /**
  * Like `flatMap` for a function that returns a sync `Iterable`, without
@@ -616,12 +911,9 @@ export const flatMapIterable =
     // Runs after every pull and every read, so a waiting pull never depends
     // on a later pull to settle.
     function settle() {
-      const failed = Math.min(waiting.length, errors.length);
-      pipe(waiting.splice(0, failed), A.zip(errors.splice(0, failed))).forEach(
-        ([pull, error]) => {
-          pull.reject(error);
-        },
-      );
+      while (waiting.length > 0 && errors.length > 0) {
+        waiting.shift()?.reject(errors.shift());
+      }
 
       while (waiting.length > 0 && inners.length > 0) {
         let result: IteratorResult<B>;
@@ -1138,9 +1430,10 @@ export function toIterableSeq<A>() {
  *
  * The values come in the order their pulls started, whatever order the pulls
  * finish in. For a source read directly, or through one-to-one combinators
- * such as `map` and `flatMapTask`, that is the source order, the same as
- * `toArraySeq`. Combinators that skip or expand elements (`filter`,
- * `flatMap`) can hand out elements in a different order under parallel pulls.
+ * such as `map` and `flatMapTask`, or through `flatMap`, that is the source
+ * order, the same as `toArraySeq`. Combinators that skip or expand elements
+ * as their reads finish (`filter`, `flatMapIterable`) can hand out elements in
+ * a different order under parallel pulls.
  *
  * @category folding
  * @since 1.0.0

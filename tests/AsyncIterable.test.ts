@@ -214,7 +214,9 @@ describe("AsyncIterable", () => {
   test("flatMap / par / more values than iterators", async () => {
     const values = await pipe(
       AI.fromIterable([1, 2, 3]),
-      AI.flatMap((i) => AI.fromIterable([i, i + 1, i + 2, i + 3])),
+      AI.flatMap((i) => AI.fromIterable([i, i + 1, i + 2, i + 3]), {
+        keepOrder: true,
+      }),
       AI.toArrayPar(2),
     )();
     expect(values).toStrictEqual([1, 2, 3, 4, 2, 3, 4, 5, 3, 4, 5, 6]);
@@ -223,7 +225,9 @@ describe("AsyncIterable", () => {
   test("flatMap / par / more iterators than values", async () => {
     const values = await pipe(
       AI.fromIterable([1, 2, 3]),
-      AI.flatMap((i) => AI.fromIterable([i, i + 1, i + 2, i + 3])),
+      AI.flatMap((i) => AI.fromIterable([i, i + 1, i + 2, i + 3]), {
+        keepOrder: true,
+      }),
       AI.toArrayPar(10),
     )();
     expect(values).toStrictEqual([1, 2, 3, 4, 2, 3, 4, 5, 3, 4, 5, 6]);
@@ -245,10 +249,12 @@ describe("AsyncIterable", () => {
   test("flatMap / par / empty item", async () => {
     const values = await pipe(
       AI.fromIterable([0, 1, 2, 3, 4]),
-      AI.flatMap((i) =>
-        i === 0 || i === 3
-          ? AI.fromIterable([])
-          : AI.fromIterable([i, i + 1, i + 2, i + 3]),
+      AI.flatMap(
+        (i) =>
+          i === 0 || i === 3
+            ? AI.fromIterable([])
+            : AI.fromIterable([i, i + 1, i + 2, i + 3]),
+        { keepOrder: true },
       ),
       AI.toArrayPar(10),
     )();
@@ -271,10 +277,12 @@ describe("AsyncIterable", () => {
   test("flatMap / par / empty last element", async () => {
     const values = await pipe(
       AI.fromIterable([0, 1, 2]),
-      AI.flatMap((i) =>
-        i === 2
-          ? AI.fromIterable([])
-          : AI.fromIterable([i, i + 1, i + 2, i + 3]),
+      AI.flatMap(
+        (i) =>
+          i === 2
+            ? AI.fromIterable([])
+            : AI.fromIterable([i, i + 1, i + 2, i + 3]),
+        { keepOrder: true },
       ),
       AI.toArrayPar(10),
     )();
@@ -300,6 +308,43 @@ describe("AsyncIterable", () => {
     )();
 
     expect(values).toStrictEqual([]);
+  });
+
+  // MM-1167: without keepOrder, parallel pulls take values as their reads
+  // finish; with it, in source order, even when later inner iterables answer
+  // first.
+  describe("flatMap / par / order", () => {
+    // inner iterable i answers after 3 - i hops, so later ones finish first
+    const laterFirst = (i: number) =>
+      AI.makeByTaskWithIndex((j) => async () => {
+        for (let hop = 0; hop < 3 - i; hop++) {
+          await new Promise((resolve) => setImmediate(resolve));
+        }
+        return j < 3 ? O.some(i * 10 + j) : O.none;
+      });
+    const inOrder = [0, 1, 2, 10, 11, 12, 20, 21, 22];
+
+    test("without keepOrder, every value, as reads finish", async () => {
+      const values = await pipe(
+        AI.fromIterable([0, 1, 2]),
+        AI.flatMap(laterFirst),
+        AI.toArrayPar(10),
+      )();
+
+      expect([...values].sort((a, b) => a - b)).toStrictEqual(inOrder);
+      // the later inner iterables did answer first
+      expect(values).not.toStrictEqual(inOrder);
+    });
+
+    test("with keepOrder, in source order", async () => {
+      const values = await pipe(
+        AI.fromIterable([0, 1, 2]),
+        AI.flatMap(laterFirst, { keepOrder: true }),
+        AI.toArrayPar(10),
+      )();
+
+      expect(values).toStrictEqual(inOrder);
+    });
   });
 
   test("flatMapIterable", async () => {

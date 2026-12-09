@@ -17,7 +17,6 @@ import {
   drawPredicate,
   drawSource,
   drawSourceKind,
-  flatMapMaxLimit,
   hops,
   InOrder,
   limitsFor,
@@ -277,18 +276,102 @@ describe("parallel folds collect every element", () => {
       const xs = tc.draw(values, "xs");
       const g = drawExpansion(tc);
       const inner = drawSourceKind(tc, "inner source");
-      const limit = tc.draw(limitsFor(xs.length, flatMapMaxLimit), "limit");
+      const waits = delaysFor(tc, xs.length);
+      const limit = tc.draw(limitsFor(xs.length), "limit");
       const source = drawSource(tc, xs);
 
       const out = await withDeadline(
         pipe(
           source,
-          AI.flatMap((a: number) => sourceOf(inner, g(a))),
+          AI.mapWithIndex((i, a: number) => [i, a] as const),
+          AI.flatMap(([i, a]) => {
+            const items = g(a);
+            return sourceOf(
+              inner,
+              items,
+              Array.from({ length: items.length + 1 }, () => waits[i]),
+            );
+          }),
           AI.toArrayPar(limit),
         )(),
       );
 
       expect(sorted(out)).toStrictEqual(sorted(xs.flatMap(g)));
+    }));
+
+  // MM-1167: with keepOrder, flatMap hands values out in source order under
+  // any limit, even when later inner iterables answer first.
+  test("flatMap with keepOrder under toArrayPar keeps source order", () =>
+    hegel.testAsync(async (tc) => {
+      const xs = tc.draw(values, "xs");
+      const g = drawExpansion(tc);
+      const inner = drawSourceKind(tc, "inner source");
+      // how long each inner iterable's elements take, by its source position
+      const waits = delaysFor(tc, xs.length);
+      const limit = tc.draw(limitsFor(xs.length), "limit");
+      const source = drawSource(tc, xs);
+
+      const out = await withDeadline(
+        pipe(
+          source,
+          AI.mapWithIndex((i, a: number) => [i, a] as const),
+          AI.flatMap(
+            ([i, a]) => {
+              const items = g(a);
+              return sourceOf(
+                inner,
+                items,
+                Array.from({ length: items.length + 1 }, () => waits[i]),
+              );
+            },
+            { keepOrder: true },
+          ),
+          AI.toArrayPar(limit),
+        )(),
+      );
+
+      expect(out).toStrictEqual(xs.flatMap(g));
+    }));
+
+  // MM-1167: flatMap used to keep a read on the oldest inner iterable for
+  // every waiting pull, so each inner iterable's end cost up to the limit in
+  // wasted pulls. An inner iterable now gets one read at first and one more
+  // for every value it brings.
+  test("flatMap pulls an inner iterable at most twice its length, plus one", () =>
+    hegel.testAsync(async (tc) => {
+      const xs = tc.draw(values, "xs");
+      const g = drawExpansion(tc);
+      const waits = delaysFor(tc, xs.length);
+      const limit = tc.draw(limitsFor(xs.length), "limit");
+      const keepOrder = tc.draw(gs.booleans(), "keepOrder");
+      const source = drawSource(tc, xs);
+      const pulls = xs.map(() => 0);
+
+      const out = await withDeadline(
+        pipe(
+          source,
+          AI.mapWithIndex((i, a: number) => [i, a] as const),
+          AI.flatMap(
+            ([i, a]) => {
+              const items = g(a);
+              return AI.makeByTaskWithIndex((j) => {
+                pulls[i]++;
+                return async () => {
+                  await hops(waits[i]);
+                  return j < items.length ? O.some(items[j]) : O.none;
+                };
+              });
+            },
+            { keepOrder },
+          ),
+          AI.toArrayPar(limit),
+        )(),
+      );
+
+      expect(sorted(out)).toStrictEqual(sorted(xs.flatMap(g)));
+      xs.forEach((a, i) => {
+        expect(pulls[i]).toBeLessThanOrEqual(2 * g(a).length + 1);
+      });
     }));
 
   // MM-1098: toArrayPar is documented as order-preserving but returns
