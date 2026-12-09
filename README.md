@@ -13,6 +13,13 @@ npm install fp-ts fp-ts-iterators
 
 `fp-ts` is a peer dependency. Make sure to always have a single version of `fp-ts` installed in your project. Multiple versions are known to cause `tsc` to hang during compilation. You can check the versions currently installed using `npm ls fp-ts` (make sure there's a single version and all the others are marked as `deduped`).
 
+Import the whole library, or one module at a time (ESM or CommonJS):
+
+```ts
+import { AsyncIterable as AI } from "fp-ts-iterators";
+import * as AIE from "fp-ts-iterators/AsyncIterableEither";
+```
+
 # How the iterables behave
 
 `AsyncIterable` values in this library are **pulled, not iterated**. Every
@@ -57,15 +64,24 @@ for await (const line of AI.toAsyncGenerator(lines)) {
 }
 ```
 
-- **Errors** from a source reject the fold. Wrap a source that can fail with
-  `AsyncIterableEither.tryCatch` or `AsyncIterableOption.tryCatch` to get them
-  as values.
+- **Parallel folds keep the source order.** `toArrayPar(n)` gives the same
+  result as `toArraySeq()` for a source read directly or through one-to-one
+  combinators such as `map` and `flatMapTask`, and the `AsyncIterableEither`
+  and `AsyncIterableOption` versions stop at the first `Left` or `None` in that
+  order. `filter` and `flatMap` can hand out elements in a different order
+  under parallel pulls, and the `toIterable*` folds return completion order.
+- **Errors** from a source reject the fold with "This should never have
+  happened", the original error as its `cause`. Wrap a source that can fail
+  with `AsyncIterableEither.tryCatch` or `AsyncIterableOption.tryCatch` to get
+  them as values.
 
 # Documentation
 
 **Disclaimer**. Teaching functional programming is out of scope of this project, so the documentation assumes you already know what FP is.
 
-- [docs](https://velocityzen.github.io/fp-ts-iterators/)
+- [docs](https://velocityzen.github.io/fp-ts-iterators/), generated from the
+  source with `npm run docs` (docs-ts runs from `tools/docs` with its own
+  TypeScript 5)
 - [fp-ts docs](https://gcanti.github.io/fp-ts)
 - [ecosystem](https://gcanti.github.io/fp-ts/ecosystem/)
 

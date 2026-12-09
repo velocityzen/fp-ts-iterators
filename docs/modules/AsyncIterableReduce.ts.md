@@ -34,10 +34,15 @@ Added in v1.0.0
 
 generic async iterable reducer.
 
-- limit: how many values pull in parallel.
+- limit: how many values pull in parallel. A positive integer; anything else
+  (0, negative, fractional, NaN or Infinity) throws a RangeError.
 - until: predicate if the function should keep pulling values from the iterator
-- b: reducer accumulator initial value.
-- f: reducer function.
+- b: reducer accumulator initial value. Every run starts from this same value,
+  so `f` must not mutate it.
+- f: reducer function. Its index is the order the value's pull started in,
+  which is the source position for a source read directly. With `limit > 1`
+  values can arrive out of that order, and a pull that found the end can
+  leave a gap in it.
 
 **Signature**
 

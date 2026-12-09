@@ -99,7 +99,7 @@
     "node": ">=22"
   },
   "scripts": {
-    "docs": "docs-ts",
+    "docs": "npm ci --prefix tools/docs --no-audit --no-fund && node tools/docs/node_modules/docs-ts/lib/bin.js",
     "prebuild": "rimraf ./build",
     "build": "rimraf build && run-p build:*",
     "postbuild": "node -e \"const fs = require('fs'); fs.writeFileSync('build/cjs/package.json', JSON.stringify({ type: 'commonjs' })); fs.writeFileSync('build/esm/package.json', JSON.stringify({ type: 'module' }))\"",

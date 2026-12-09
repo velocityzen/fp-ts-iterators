@@ -327,6 +327,10 @@ Added in v1.0.0
 
 ## fromAsyncIterable
 
+Lifts an iterable of this library into an `AsyncIterableOption`. Convert an
+async iterable from outside the library with `AsyncIterable.fromAsyncIterable`
+first.
+
 **Signature**
 
 ```ts
@@ -556,14 +560,23 @@ Added in v1.0.0
 
 ## toArrayLimited
 
-returns compacted Array
-the order of the results does not corresponds to the order of async iterator elements
-if you need to keep the order use AsyncIterator version of this function
+Collects the `Some` values into an Array, stopping at the first `None`,
+the way the `AsyncIterableEither` folds stop at the first `Left`.
+A `None` (for example an error caught by `tryCatch`) ends the fold, and
+no new pull starts after it.
+
+Values come in the order their pulls started, and "first" means first in
+that order, so for a source read directly, or through one-to-one
+combinators, the result is the same as `toArraySeq`: every value before
+the first `None`, in source order.
+
+To skip `None` values and keep going instead, collect with
+`AsyncIterable.toArraySeq()` and apply `Array.compact`.
 
 **Signature**
 
 ```ts
-export declare function toArrayLimited<A>(limit: number)
+export declare function toArrayLimited<A>(limit: number): (fa: AsyncIterableOption<A>) => Task<Array<A>>
 ```
 
 Added in v1.0.0
@@ -590,8 +603,9 @@ Added in v1.0.0
 
 ## toIterableLimited
 
-returns compacted Iterable
-the order of the results does not corresponds to the order of async iterator elements
+Collects the `Some` values into an Iterable, stopping at the first `None`,
+the way the `AsyncIterableEither` folds stop at the first `Left`.
+See [`toArrayLimited`](#toarraylimited) for details, including the order.
 
 **Signature**
 

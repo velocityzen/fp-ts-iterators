@@ -10,7 +10,7 @@ The Iterable module provides tools for working with Typescript's Iterable<T> typ
 
 In functional jargon, this module provides a monadic interface over Typescript's Iterable<T>.
 
-This nodule does not implements fuctions that would lead to degrading perfomance of Iterable. Any Iterable can be easly converted to Array
+This module does not implement functions that would degrade the performance of an Iterable. Any Iterable can easily be converted to an Array.
 
 Added in v1.0.0
 
@@ -342,7 +342,7 @@ Same as [`filter`](#filter), but passing also the index to the iterating functio
 ```ts
 export declare const filterWithIndex: {
   <A, B extends A>(refinementWithIndex: RefinementWithIndex<number, A, B>): (fa: Iterable<A>) => Iterable<B>
-  <A>(predicateWithIndex: PredicateWithIndex<number, A>): <B extends A>(fb: Iterable<A>) => Iterable<B>
+  <A>(predicateWithIndex: PredicateWithIndex<number, A>): <B extends A>(fb: Iterable<B>) => Iterable<B>
   <A>(predicateWithIndex: PredicateWithIndex<number, A>): (fa: Iterable<A>) => Iterable<A>
 }
 ```

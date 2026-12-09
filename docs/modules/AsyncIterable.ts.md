@@ -35,10 +35,12 @@ Added in v1.0.0
   - [unfoldTask](#unfoldtask)
 - [conversions](#conversions)
   - [fromAsyncGenerator](#fromasyncgenerator)
+  - [fromAsyncIterable](#fromasynciterable)
   - [fromIO](#fromio)
   - [fromIterable](#fromiterable)
   - [fromLazyArg](#fromlazyarg)
   - [fromTask](#fromtask)
+  - [toAsyncGenerator](#toasyncgenerator)
 - [do notation](#do-notation)
   - [Do](#do)
   - [apS](#aps)
@@ -107,6 +109,11 @@ Added in v1.0.0
 
 ## ap
 
+Applies every function to every value, functions first, like `Array.ap`:
+the same as `flatMap((f) => map(f)(fa))`. `fa` is read to the end once,
+when the first function arrives, because every function needs all of its
+values. Nothing is read from `fa` when there are no functions.
+
 **Signature**
 
 ```ts
@@ -136,6 +143,8 @@ export declare const apSecond: <B>(second: AsyncIterable<B>) => <A>(first: Async
 Added in v1.0.0
 
 ## apTask
+
+Like `ap`, for functions that return a `Task`.
 
 **Signature**
 
@@ -243,6 +252,9 @@ Added in v1.0.0
 
 ## of
 
+Every consumer built from it (a combinator or a fold) gets its own copy,
+so one such source can start any number of pipelines.
+
 **Signature**
 
 ```ts
@@ -275,13 +287,38 @@ Added in v1.0.0
 
 ## fromAsyncGenerator
 
+Converts an async generator function into an iterable this library can
+pull. Every consumer built from it (a combinator or a fold) calls `fa` once
+and reads that generator to the end, as `fromAsyncIterable` does.
+
 **Signature**
 
 ```ts
-export declare function fromAsyncGenerator<A, R, N>(fa: LazyArg<AsyncGenerator<A, R, N>>)
+export declare function fromAsyncGenerator<A>(fa: LazyArg<AsyncGenerator<A>>): AsyncIterable<A>
 ```
 
 Added in v1.0.0
+
+## fromAsyncIterable
+
+Converts a standard async iterable, such as an async generator, a Node
+stream or another library's iterable, into one this library can pull.
+
+The library's own iterables yield one element per `[Symbol.asyncIterator]()`
+call, so they can be pulled in parallel. A standard one is read through a
+single iterator instead: its `next()` calls are queued, and it is never
+closed with `return()`, so stopping early leaves it open. The result can be
+pulled in parallel and is single-use, like the source.
+
+Use it for every async iterable that comes from outside the library.
+
+**Signature**
+
+```ts
+export declare function fromAsyncIterable<A>(fa: AsyncIterable<A>): AsyncIterable<A>
+```
+
+Added in v0.7.0
 
 ## fromIO
 
@@ -295,6 +332,9 @@ Added in v1.0.0
 
 ## fromIterable
 
+Every consumer built from it (a combinator or a fold) gets its own copy,
+so one such source can start any number of pipelines.
+
 **Signature**
 
 ```ts
@@ -304,6 +344,9 @@ export declare const fromIterable: <A>(fa: Iterable<A>) => AsyncIterable<A>
 Added in v1.0.0
 
 ## fromLazyArg
+
+Every consumer built from it (a combinator or a fold) gets its own copy,
+so one such source can start any number of pipelines.
 
 **Signature**
 
@@ -315,6 +358,9 @@ Added in v1.0.0
 
 ## fromTask
 
+Every consumer built from it (a combinator or a fold) gets its own copy,
+so one such source can start any number of pipelines.
+
 **Signature**
 
 ```ts
@@ -323,9 +369,26 @@ export declare const fromTask: <A>(fa: T.Task<A>) => AsyncIterable<A>
 
 Added in v1.0.0
 
+## toAsyncGenerator
+
+Converts an iterable of this library into a standard async generator, for
+`for await` and other code outside the library. It pulls one element at a
+time, in order, and finishes when the source ends.
+
+**Signature**
+
+```ts
+export async function* toAsyncGenerator<A>(fa: AsyncIterable<A>): AsyncGenerator<A>
+```
+
+Added in v0.7.0
+
 # do notation
 
 ## Do
+
+Every consumer built from it (a combinator or a fold) gets its own copy,
+so one such source can start any number of pipelines.
 
 **Signature**
 
@@ -392,7 +455,7 @@ Added in v1.0.0
 
 ```ts
 export interface PredicateTask<A> {
-  (a: A): Task<boolean>
+  (a: A): T.Task<boolean>
 }
 ```
 
@@ -404,7 +467,7 @@ Added in v1.0.0
 
 ```ts
 export interface PredicateTaskWithIndex<I, A> {
-  (i: I, a: A): Task<boolean>
+  (i: I, a: A): T.Task<boolean>
 }
 ```
 
@@ -519,7 +582,7 @@ Same as [`filter`](#filter), but passing also the index to the iterating functio
 ```ts
 export declare const filterWithIndex: {
   <A, B extends A>(refinementWithIndex: RefinementWithIndex<number, A, B>): (fa: AsyncIterable<A>) => AsyncIterable<B>
-  <A>(predicateWithIndex: PredicateWithIndex<number, A>): <B extends A>(fb: AsyncIterable<A>) => AsyncIterable<B>
+  <A>(predicateWithIndex: PredicateWithIndex<number, A>): <B extends A>(fb: AsyncIterable<B>) => AsyncIterable<B>
   <A>(predicateWithIndex: PredicateWithIndex<number, A>): (fa: AsyncIterable<A>) => AsyncIterable<A>
 }
 ```
@@ -598,7 +661,13 @@ Added in v1.0.0
 
 ## toArrayLimited
 
-preserves the order of elements coming from async iterator and corresponding results
+Collects the values into an Array, pulling up to `limit` at a time.
+
+The values come in the order their pulls started, whatever order the pulls
+finish in. For a source read directly, or through one-to-one combinators
+such as `map` and `flatMapTask`, that is the source order, the same as
+`toArraySeq`. Combinators that skip or expand elements (`filter`,
+`flatMap`) can hand out elements in a different order under parallel pulls.
 
 **Signature**
 
@@ -836,7 +905,7 @@ Added in v1.0.0
 **Signature**
 
 ```ts
-export declare function transform<A, B>(transform: (a: A) => Option<B>, flush?: () => B)
+export declare function transform<A, B>(transform: (a: A) => O.Option<B>, flush?: () => B)
 ```
 
 Added in v1.0.0
@@ -846,7 +915,7 @@ Added in v1.0.0
 **Signature**
 
 ```ts
-export declare function transformTask<A, B>(transform: (a: A) => Task<Option<B>>, flush?: () => Task<B>)
+export declare function transformTask<A, B>(transform: (a: A) => T.Task<O.Option<B>>, flush?: () => T.Task<B>)
 ```
 
 Added in v1.0.0

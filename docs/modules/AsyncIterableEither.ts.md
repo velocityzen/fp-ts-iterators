@@ -394,6 +394,10 @@ Added in v1.0.0
 
 ## fromAsyncIterable
 
+Lifts an iterable of this library into an `AsyncIterableEither`. Convert an
+async iterable from outside the library with `AsyncIterable.fromAsyncIterable`
+first.
+
 **Signature**
 
 ```ts
@@ -833,7 +837,7 @@ export declare const filterTaskEither: {
   <E, A>(predicate: PredicateTaskEither<E, A>): <B extends A>(
     fb: AsyncIterableEither<E, B>
   ) => AsyncIterableEither<E, B>
-  <E, A>(predicate: PredicateTaskEither<E, A>): (fa: AsyncIterableEither<E, A>) => AsyncIterable<A>
+  <E, A>(predicate: PredicateTaskEither<E, A>): (fa: AsyncIterableEither<E, A>) => AsyncIterableEither<E, A>
 }
 ```
 
@@ -885,7 +889,7 @@ export declare const filterWithIndex: {
     fa: AsyncIterableEither<E, A>
   ) => AsyncIterableEither<E, B>
   <E, A>(predicateWithIndex: PredicateWithIndex<number, A>): <B extends A>(
-    fb: AsyncIterableEither<E, A>
+    fb: AsyncIterableEither<E, B>
   ) => AsyncIterableEither<E, B>
   <E, A>(predicateWithIndex: PredicateWithIndex<number, A>): (
     fa: AsyncIterableEither<E, A>
@@ -899,12 +903,20 @@ Added in v1.0.0
 
 ## toArrayLimited
 
-preserves the order of elements coming from async iterator and corresponding results
+Collects the `Right` values into an Array, pulling up to `limit` at a time,
+and stops at the first `Left`.
+
+Values come in the order their pulls started, and "first" means first in
+that order, so for a source read directly, or through one-to-one
+combinators, the result is the same as `toArraySeq`: every `Right` in
+source order, or the first `Left`.
 
 **Signature**
 
 ```ts
-export declare function toArrayLimited<E, A>(limit: number)
+export declare function toArrayLimited<E, A>(
+  limit: number
+): (fa: AsyncIterableEither<E, A>) => TE.TaskEither<E, Array<A>>
 ```
 
 Added in v1.0.0
@@ -1034,8 +1046,6 @@ export declare const Functor: Functor2<'AsyncIterableEither'>
 Added in v1.0.0
 
 ## Monad
-
-/\*\*
 
 **Signature**
 
@@ -1356,10 +1366,9 @@ Added in v1.0.0
 **Signature**
 
 ```ts
-export declare const flatMapIterable: {
-  <A, B>(f: (a: A) => Iterable<B>): <E>(ma: AsyncIterableEither<E, A>) => AsyncIterableEither<E, B>
-  <E, A, B>(ma: AsyncIterableEither<E, A>, f: (a: A) => Iterable<B>): AsyncIterableEither<E, B>
-}
+export declare const flatMapIterable: <E, A, B>(
+  f: (a: A) => Iterable<B>
+) => (ma: AsyncIterableEither<E, A>) => AsyncIterableEither<E, B>
 ```
 
 Added in v1.0.0
