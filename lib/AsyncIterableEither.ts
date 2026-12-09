@@ -78,8 +78,9 @@ import {
  * @category model
  * @since 1.0.0
  */
-export interface AsyncIterableEither<E, A>
-  extends AsyncIterable<Either<E, A>> {}
+export interface AsyncIterableEither<E, A> extends AsyncIterable<
+  Either<E, A>
+> {}
 
 /**
  * @category type lambdas

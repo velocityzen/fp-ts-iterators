@@ -29,7 +29,7 @@ describe("Iterable", () => {
   test("fromIO", () => {
     const values = pipe(
       I.fromIO(() => "test"),
-      I.toArray
+      I.toArray,
     );
     expect(values).toStrictEqual(["test"]);
   });
@@ -43,7 +43,7 @@ describe("Iterable", () => {
     const values = pipe(
       I.fromReadonlyArray([0, 1, 2]),
       I.mapWithIndex((i, n) => i + n),
-      I.toArray
+      I.toArray,
     );
     expect(values).toStrictEqual([0, 2, 4]);
   });
@@ -52,7 +52,7 @@ describe("Iterable", () => {
     const values = pipe(
       I.fromReadonlyArray([0, 1, 2]),
       I.map((i) => i + 1),
-      I.toArray
+      I.toArray,
     );
     expect(values).toStrictEqual([1, 2, 3]);
   });
@@ -71,7 +71,7 @@ describe("Iterable", () => {
     const values = pipe(
       I.fromReadonlyArray([(x: number) => x * 2, (x: number) => x * 3]),
       I.ap(I.fromReadonlyArray([1, 2, 3])),
-      I.toArray
+      I.toArray,
     );
     expect(values).toStrictEqual([2, 4, 6, 3, 6, 9]);
   });
@@ -80,7 +80,7 @@ describe("Iterable", () => {
     const values = pipe(
       I.fromReadonlyArray([1, 2]),
       I.apFirst(I.fromReadonlyArray(["a", "b", "c"])),
-      I.toArray
+      I.toArray,
     );
     expect(values).toStrictEqual([1, 1, 1, 2, 2, 2]);
   });
@@ -89,7 +89,7 @@ describe("Iterable", () => {
     const values = pipe(
       I.fromReadonlyArray([1, 2]),
       I.apSecond(I.fromReadonlyArray(["a", "b", "c"])),
-      I.toArray
+      I.toArray,
     );
     expect(values).toStrictEqual(["a", "b", "c", "a", "b", "c"]);
   });
@@ -98,7 +98,7 @@ describe("Iterable", () => {
     const values = pipe(
       I.fromReadonlyArray([1, 2, 3]),
       I.flatMap((i) => I.fromReadonlyArray([i - 1, i + 1])),
-      I.toArray
+      I.toArray,
     );
     expect(values).toStrictEqual([0, 2, 1, 3, 2, 4]);
   });
@@ -111,7 +111,7 @@ describe("Iterable", () => {
         I.fromReadonlyArray([4]),
       ]),
       I.flatten,
-      I.toArray
+      I.toArray,
     );
     expect(values).toStrictEqual([1, 2, 3, 4]);
   });
@@ -122,7 +122,7 @@ describe("Iterable", () => {
     const values = pipe(
       I.fromReadonlyArray(["a", "b", "c"]),
       I.filterWithIndex(f),
-      I.toArray
+      I.toArray,
     );
     expect(values).toStrictEqual(["a", "c"]);
   });
@@ -138,7 +138,7 @@ describe("Iterable", () => {
     const values = pipe(
       I.fromReadonlyArray([O.some(3), O.some(2), O.some(1)]),
       I.filter(O.isSome),
-      I.toArray
+      I.toArray,
     );
 
     expect(values).toStrictEqual([O.some(3), O.some(2), O.some(1)]);
@@ -148,7 +148,7 @@ describe("Iterable", () => {
     const values = pipe(
       I.fromReadonlyArray([O.some(3), O.none, O.some(1)]),
       I.filter(O.isSome),
-      I.toArray
+      I.toArray,
     );
 
     expect(values).toStrictEqual([O.some(3), O.some(1)]);
@@ -161,7 +161,7 @@ describe("Iterable", () => {
     const values = pipe(
       I.fromReadonlyArray([1, 2, 4]),
       I.filterMapWithIndex(f),
-      I.toArray
+      I.toArray,
     );
     expect(values).toStrictEqual([1, 2]);
   });
@@ -172,7 +172,7 @@ describe("Iterable", () => {
     const values = pipe(
       I.fromReadonlyArray([1, 2, 3]),
       I.filterMap(f),
-      I.toArray
+      I.toArray,
     );
     expect(values).toStrictEqual([1, 3]);
   });
@@ -181,7 +181,7 @@ describe("Iterable", () => {
     const values = pipe(
       I.fromReadonlyArray([E.right(1), E.left("foo"), E.right(2)]),
       I.rights,
-      I.toArray
+      I.toArray,
     );
     expect(values).toStrictEqual([1, 2]);
   });
@@ -190,7 +190,7 @@ describe("Iterable", () => {
     const values = pipe(
       I.fromReadonlyArray([E.right(1), E.left("foo"), E.right(2)]),
       I.lefts,
-      I.toArray
+      I.toArray,
     );
     expect(values).toStrictEqual(["foo"]);
   });
@@ -203,7 +203,7 @@ describe("Iterable", () => {
 
     const eqA = pipe(
       N.Ord,
-      contramap((f: A) => f.b)
+      contramap((f: A) => f.b),
     );
     const arrA: A = { a: "a", b: 1 };
     const arrB: A = { a: "b", b: 1 };
@@ -241,7 +241,7 @@ describe("Iterable", () => {
     const values = pipe(
       I.fromReadonlyArray([1, 2, 3]),
       I.transform(O.some),
-      I.toArray
+      I.toArray,
     );
 
     expect(values).toStrictEqual([1, 2, 3]);
@@ -258,7 +258,7 @@ describe("Iterable", () => {
     const values = pipe(
       I.fromReadonlyArray([1, 2, 3]),
       I.transform(transform, flush),
-      I.toArray
+      I.toArray,
     );
 
     expect(values).toStrictEqual([6]);
@@ -267,7 +267,7 @@ describe("Iterable", () => {
   test("foldMap", () => {
     const values = pipe(
       I.fromReadonlyArray(["a", "b", "c"]),
-      I.foldMap(S.Monoid)(identity)
+      I.foldMap(S.Monoid)(identity),
     );
 
     expect(values).toStrictEqual("abc");
