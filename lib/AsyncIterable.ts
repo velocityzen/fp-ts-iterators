@@ -167,6 +167,10 @@ export const unfold = <A, B>(
 };
 
 /**
+ * Builds an `AsyncIterable` by running `f` on a seed until it returns `None`.
+ * Steps run one at a time, in pull order, even when pulls start in parallel,
+ * and the unfold ends after a step rejects.
+ *
  * @category constructors
  * @since 1.0.0
  */
@@ -174,15 +178,24 @@ export const unfoldTask = <A, B>(
   b: B,
   f: (b: B) => T.Task<O.Option<readonly [A, B]>>,
 ): AsyncIterable<A> => {
-  let bb: B = b;
+  // The seed for the next step, or None once the unfold has ended. Every pull
+  // chains its step on this, so steps run one at a time in pull order even
+  // when pulls start in parallel (MM-1125).
+  let seed: Promise<O.Option<B>> = Promise.resolve(O.some(b));
 
   return {
     async *[Symbol.asyncIterator]() {
-      const mt = await f(bb)();
-      if (O.isSome(mt)) {
-        const [a, b] = mt.value;
-        bb = b;
-        yield a;
+      const step = seed.then((maybeB): Promise<O.Option<readonly [A, B]>> =>
+        O.isSome(maybeB) ? f(maybeB.value)() : Promise.resolve(O.none),
+      );
+      seed = step.then(
+        O.map(([, next]) => next),
+        () => O.none,
+      );
+
+      const maybeAB = await step;
+      if (O.isSome(maybeAB)) {
+        yield maybeAB.value[0];
       }
     },
   };

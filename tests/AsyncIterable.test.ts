@@ -942,3 +942,45 @@ describe("flatMapIterable (MM-1122)", () => {
     expect(out).toStrictEqual([1, 2, "inner", 10, "none"]);
   });
 });
+
+describe("unfoldTask (MM-1125)", () => {
+  const countTo = (n: number) =>
+    AI.unfoldTask(0, (i: number) =>
+      T.of(i < n ? O.some([i, i + 1] as const) : O.none),
+    );
+
+  test("gives each element once under parallel pulls", async () => {
+    expect(await pipe(countTo(5), AI.toArrayPar(3))()).toStrictEqual([
+      0, 1, 2, 3, 4,
+    ]);
+  });
+
+  test("runs each step once, in order", async () => {
+    const seeds: Array<number> = [];
+    const next = getAsyncIteratorNextTask(
+      AI.unfoldTask(0, (i: number) => {
+        seeds.push(i);
+        return T.of(i < 2 ? O.some([i, i + 1] as const) : O.none);
+      }),
+    );
+
+    const out = await Promise.all([next(), next(), next(), next()]);
+
+    expect(out).toStrictEqual([O.some(0), O.some(1), O.none, O.none]);
+    expect(seeds).toStrictEqual([0, 1, 2]);
+  });
+
+  test("ends after a step rejects", async () => {
+    const next = getAsyncIteratorNextTask(
+      AI.unfoldTask(0, (i: number) =>
+        i === 1
+          ? () => Promise.reject(new Error("step 1"))
+          : T.of(O.some([i, i + 1] as const)),
+      ),
+    );
+
+    expect(await next()).toStrictEqual(O.some(0));
+    await expect(next()).rejects.toThrow("step 1");
+    expect(await next()).toStrictEqual(O.none);
+  });
+});
