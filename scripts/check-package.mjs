@@ -32,4 +32,16 @@ if (JSON.stringify(values) !== "[2,4,6]") {
   throw new Error(`unexpected result ${JSON.stringify(values)}`);
 }
 
+// the root exports every module as a namespace, AsyncIterableReduce included
+for (const root of [
+  await import("fp-ts-iterators"),
+  require("fp-ts-iterators"),
+]) {
+  if (
+    typeof root.AsyncIterableReduce?.reduceUntilWithIndexLimited !== "function"
+  ) {
+    throw new Error("the root has no AsyncIterableReduce namespace");
+  }
+}
+
 console.log(`loaded ${entries.length} entry points with import and require`);
