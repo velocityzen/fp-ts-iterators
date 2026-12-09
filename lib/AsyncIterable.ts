@@ -321,13 +321,8 @@ export const ap =
 
     return {
       async *[Symbol.asyncIterator]() {
-        if (!fabPromise) {
-          fabPromise = fabTask();
-        }
-
-        if (!fabs) {
-          fabs = await fabPromise;
-        }
+        fabPromise ??= fabTask();
+        fabs ??= await fabPromise;
 
         if (i === fabs.length || justStarted) {
           i = 0;
@@ -359,13 +354,8 @@ export const apTask =
 
     return {
       async *[Symbol.asyncIterator]() {
-        if (!fabPromise) {
-          fabPromise = fabTask();
-        }
-
-        if (!fabs) {
-          fabs = await fabPromise;
-        }
+        fabPromise ??= fabTask();
+        fabs ??= await fabPromise;
 
         if (i === fabs.length || justStarted) {
           justStarted = false;

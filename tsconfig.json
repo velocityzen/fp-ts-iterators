@@ -1,10 +1,13 @@
 {
   "compilerOptions": {
+    "target": "esnext",
+    "module": "esnext",
     "lib": ["esnext"],
-    "moduleResolution": "node",
+    "moduleResolution": "bundler",
+    "rootDir": "./lib",
+    "types": ["node"],
     "esModuleInterop": true,
     "strict": true,
-    "downlevelIteration": true,
     "noImplicitReturns": true,
     "noUnusedLocals": true,
     "noUnusedParameters": true,
