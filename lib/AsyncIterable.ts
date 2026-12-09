@@ -628,7 +628,7 @@ export const filterWithIndex: {
   ): (fa: AsyncIterable<A>) => AsyncIterable<B>;
   <A>(
     predicateWithIndex: PredicateWithIndex<number, A>,
-  ): <B extends A>(fb: AsyncIterable<A>) => AsyncIterable<B>;
+  ): <B extends A>(fb: AsyncIterable<B>) => AsyncIterable<B>;
   <A>(
     predicateWithIndex: PredicateWithIndex<number, A>,
   ): (fa: AsyncIterable<A>) => AsyncIterable<A>;

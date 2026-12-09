@@ -806,11 +806,13 @@ export const filterWithIndex: {
   ): (fa: AsyncIterableEither<E, A>) => AsyncIterableEither<E, B>;
   <E, A>(
     predicateWithIndex: PredicateWithIndex<number, A>,
-  ): <B extends A>(fb: AsyncIterableEither<E, A>) => AsyncIterableEither<E, B>;
+  ): <B extends A>(fb: AsyncIterableEither<E, B>) => AsyncIterableEither<E, B>;
   <E, A>(
     predicateWithIndex: PredicateWithIndex<number, A>,
   ): (fa: AsyncIterableEither<E, A>) => AsyncIterableEither<E, A>;
-} = <E, A>(predicateWithIndex: PredicateWithIndex<number, A>) =>
+} = <E, A>(
+  predicateWithIndex: PredicateWithIndex<number, A>,
+): ((fa: AsyncIterableEither<E, A>) => AsyncIterableEither<E, A>) =>
   AI.filterWithIndex((i, a: E.Either<E, A>) => {
     if (E.isLeft(a)) {
       return true;
@@ -933,7 +935,7 @@ export const filterTaskEither: {
   ): <B extends A>(fb: AsyncIterableEither<E, B>) => AsyncIterableEither<E, B>;
   <E, A>(
     predicate: PredicateTaskEither<E, A>,
-  ): (fa: AsyncIterableEither<E, A>) => AsyncIterable<A>;
+  ): (fa: AsyncIterableEither<E, A>) => AsyncIterableEither<E, A>;
 } = <E, A>(predicate: PredicateTaskEither<E, A>) =>
   filterTaskEitherWithIndex<E, A>((_, a) => predicate(a));
 

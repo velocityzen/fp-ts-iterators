@@ -56,7 +56,7 @@ export function as<F extends URIS4>(
 /** @internal */
 export function as<F extends URIS3>(
   F: Functor3<F>
-): <R, E, A, _>(self: Kind3<F, R, E, _>, a: _) => Kind3<F, R, E, A>;
+): <R, E, A, _>(self: Kind3<F, R, E, _>, a: A) => Kind3<F, R, E, A>;
 /** @internal */
 export function as<F extends URIS2>(
   F: Functor2<F>

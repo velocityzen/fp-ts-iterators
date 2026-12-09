@@ -344,7 +344,7 @@ export const filterWithIndex: {
     fa: Iterable<A>
   ) => Iterable<B>;
   <A>(predicateWithIndex: PredicateWithIndex<number, A>): <B extends A>(
-    fb: Iterable<A>
+    fb: Iterable<B>
   ) => Iterable<B>;
   <A>(predicateWithIndex: PredicateWithIndex<number, A>): (
     fa: Iterable<A>
