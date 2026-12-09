@@ -3,58 +3,53 @@
  *
  * In functional jargon, this module provides a monadic interface over Typescript's Iterable<T>.
  *
- * This nodule does not implements fuctions that would lead to degrading perfomance of Iterable. Any Iterable can be easly converted to Array
+ * This module does not implement functions that would degrade the performance of an Iterable. Any Iterable can easily be converted to an Array.
  *
  * @since 1.0.0
  */
 
-// for some reason eslint does not see type of values from iterable
-/* eslint-disable @typescript-eslint/no-unsafe-call */
-/* eslint-disable @typescript-eslint/no-unsafe-argument */
-/* eslint-disable @typescript-eslint/no-unsafe-member-access */
-
-import { Applicative1 } from "fp-ts/lib/Applicative";
+import { Applicative1 } from "fp-ts/lib/Applicative.js";
 import {
   Apply1,
   apFirst as apFirst_,
   apS as apS_,
   apSecond as apSecond_,
-} from "fp-ts/lib/Apply";
-import * as chainable from "fp-ts/lib/Chain";
-import { Either } from "fp-ts/lib/Either";
-import { Eq } from "fp-ts/lib/Eq";
+} from "fp-ts/lib/Apply.js";
+import * as chainable from "fp-ts/lib/Chain.js";
+import { Either } from "fp-ts/lib/Either.js";
+import { Eq } from "fp-ts/lib/Eq.js";
 import {
   PredicateWithIndex,
   RefinementWithIndex,
-} from "fp-ts/lib/FilterableWithIndex";
-import { FromIO1 } from "fp-ts/lib/FromIO";
+} from "fp-ts/lib/FilterableWithIndex.js";
+import { FromIO1 } from "fp-ts/lib/FromIO.js";
 import {
   Functor1,
   bindTo as bindTo_,
   flap as flap_,
   let as let_,
-} from "fp-ts/lib/Functor";
-import { FunctorWithIndex1 } from "fp-ts/lib/FunctorWithIndex";
-import { IO } from "fp-ts/lib/IO";
-import { Monad1 } from "fp-ts/lib/Monad";
-import { MonadIO1 } from "fp-ts/lib/MonadIO";
-import { Monoid } from "fp-ts/lib/Monoid";
-import { NaturalTransformation11 } from "fp-ts/lib/NaturalTransformation";
-import * as O from "fp-ts/lib/Option";
-import { Option } from "fp-ts/lib/Option";
-import { Pointed1 } from "fp-ts/lib/Pointed";
-import { Predicate } from "fp-ts/lib/Predicate";
-import * as RA from "fp-ts/lib/ReadonlyArray";
-import { Refinement } from "fp-ts/lib/Refinement";
-import { Unfoldable1 } from "fp-ts/lib/Unfoldable";
-import { identity, pipe } from "fp-ts/lib/function";
+} from "fp-ts/lib/Functor.js";
+import { FunctorWithIndex1 } from "fp-ts/lib/FunctorWithIndex.js";
+import { IO } from "fp-ts/lib/IO.js";
+import { Monad1 } from "fp-ts/lib/Monad.js";
+import { MonadIO1 } from "fp-ts/lib/MonadIO.js";
+import { Monoid } from "fp-ts/lib/Monoid.js";
+import { NaturalTransformation11 } from "fp-ts/lib/NaturalTransformation.js";
+import * as O from "fp-ts/lib/Option.js";
+import { Option } from "fp-ts/lib/Option.js";
+import { Pointed1 } from "fp-ts/lib/Pointed.js";
+import { Predicate } from "fp-ts/lib/Predicate.js";
+import * as RA from "fp-ts/lib/ReadonlyArray.js";
+import { Refinement } from "fp-ts/lib/Refinement.js";
+import { Unfoldable1 } from "fp-ts/lib/Unfoldable.js";
+import { identity, pipe } from "fp-ts/lib/function.js";
 import {
   asUnit as asUnit_,
   as as as_,
   dual,
   tapIO as tapIO_,
   tap as tap_,
-} from "./internal";
+} from "./internal.js";
 
 /**
  * @category type lambdas
@@ -82,7 +77,7 @@ declare module "fp-ts/lib/HKT" {
  * @since 1.0.0
  */
 export const makeByWithIndex: <A>(
-  f: (i: number) => Option<A>
+  f: (i: number) => Option<A>,
 ) => Iterable<A> = (f) => ({
   *[Symbol.iterator]() {
     for (let i = 0, el = f(i); O.isSome(el); i++, el = f(i)) {
@@ -104,20 +99,18 @@ export const makeBy = <A>(f: () => Option<A>): Iterable<A> =>
  */
 export const unfold = <A, B>(
   b: B,
-  f: (b: B) => Option<readonly [A, B]>
-): Iterable<A> => {
-  let bb: B = b;
+  f: (b: B) => Option<readonly [A, B]>,
+): Iterable<A> => ({
+  *[Symbol.iterator]() {
+    let bb: B = b;
 
-  return {
-    *[Symbol.iterator]() {
-      for (let mt = f(bb); O.isSome(mt); mt = f(bb)) {
-        const [a, b] = mt.value;
-        bb = b;
-        yield a;
-      }
-    },
-  };
-};
+    for (let mt = f(bb); O.isSome(mt); mt = f(bb)) {
+      const [a, b] = mt.value;
+      bb = b;
+      yield a;
+    }
+  },
+});
 
 /**
  * @category conversions
@@ -135,7 +128,7 @@ export const fromIO: <A>(fa: IO<A>) => Iterable<A> = (ma) => ({
  * isn't it weird? all arrays are iterables
  */
 export const fromReadonlyArray: NaturalTransformation11<RA.URI, URI> = (
-  ax
+  ax,
 ) => ({
   *[Symbol.iterator]() {
     for (const a of ax) {
@@ -166,16 +159,15 @@ export const Pointed: Pointed1<URI> = { URI, of };
  */
 export const mapWithIndex =
   <A, B>(f: (index: number, a: A) => B) =>
-  (fa: Iterable<A>): Iterable<B> => {
-    let i = 0;
-    return {
-      *[Symbol.iterator]() {
-        for (const a of fa) {
-          yield f(i++, a);
-        }
-      },
-    };
-  };
+  (fa: Iterable<A>): Iterable<B> => ({
+    *[Symbol.iterator]() {
+      let i = 0;
+
+      for (const a of fa) {
+        yield f(i++, a);
+      }
+    },
+  });
 
 /**
  * @category mapping
@@ -348,39 +340,37 @@ export const MonadIO: MonadIO1<URI> = {
  * @since 1.0.0
  */
 export const filterWithIndex: {
-  <A, B extends A>(refinementWithIndex: RefinementWithIndex<number, A, B>): (
-    fa: Iterable<A>
-  ) => Iterable<B>;
-  <A>(predicateWithIndex: PredicateWithIndex<number, A>): <B extends A>(
-    fb: Iterable<A>
-  ) => Iterable<B>;
-  <A>(predicateWithIndex: PredicateWithIndex<number, A>): (
-    fa: Iterable<A>
-  ) => Iterable<A>;
+  <A, B extends A>(
+    refinementWithIndex: RefinementWithIndex<number, A, B>,
+  ): (fa: Iterable<A>) => Iterable<B>;
+  <A>(
+    predicateWithIndex: PredicateWithIndex<number, A>,
+  ): <B extends A>(fb: Iterable<B>) => Iterable<B>;
+  <A>(
+    predicateWithIndex: PredicateWithIndex<number, A>,
+  ): (fa: Iterable<A>) => Iterable<A>;
 } =
   <A>(predicateWithIndex: PredicateWithIndex<number, A>) =>
-  (fa: Iterable<A>): Iterable<A> => {
-    let i = 0;
+  (fa: Iterable<A>): Iterable<A> => ({
+    *[Symbol.iterator]() {
+      let i = 0;
 
-    return {
-      *[Symbol.iterator]() {
-        for (const a of fa) {
-          if (predicateWithIndex(i++, a)) {
-            yield a;
-          }
+      for (const a of fa) {
+        if (predicateWithIndex(i++, a)) {
+          yield a;
         }
-      },
-    };
-  };
+      }
+    },
+  });
 
 /**
  * @category filtering
  * @since 1.0.0
  */
 export const filter: {
-  <A, B extends A>(refinement: Refinement<A, B>): (
-    fa: Iterable<A>
-  ) => Iterable<B>;
+  <A, B extends A>(
+    refinement: Refinement<A, B>,
+  ): (fa: Iterable<A>) => Iterable<B>;
   <A>(predicate: Predicate<A>): <B extends A>(fb: Iterable<B>) => Iterable<B>;
   <A>(predicate: Predicate<A>): (fa: Iterable<A>) => Iterable<A>;
 } =
@@ -401,20 +391,18 @@ export const filter: {
  */
 export const filterMapWithIndex =
   <A, B>(f: (i: number, a: A) => Option<B>) =>
-  (fa: Iterable<A>): Iterable<B> => {
-    let i = 0;
+  (fa: Iterable<A>): Iterable<B> => ({
+    *[Symbol.iterator]() {
+      let i = 0;
 
-    return {
-      *[Symbol.iterator]() {
-        for (const a of fa) {
-          const optionB = f(i++, a);
-          if (O.isSome(optionB)) {
-            yield optionB.value;
-          }
+      for (const a of fa) {
+        const optionB = f(i++, a);
+        if (O.isSome(optionB)) {
+          yield optionB.value;
         }
-      },
-    };
-  };
+      }
+    },
+  });
 
 /**
  * @category filtering
@@ -464,25 +452,53 @@ export const lefts = <E, A>(ai: Iterable<Either<E, A>>): Iterable<E> => ({
 /**
  * Creates a new `Iterable` removing duplicate elements, keeping the first occurrence of an element,
  * based on a `Eq<A>`.
+ *
+ * Each element is compared with every unique one kept so far, so this is
+ * quadratic. When the elements have a key a `Set` can compare, `uniqBy` is
+ * linear.
+ *
  * @category filtering
  * @since 1.0.0
  */
 export const uniq =
   <A>(E: Eq<A>) =>
-  (fa: Iterable<A>): Iterable<A> => {
-    const uniques: Array<A> = [];
+  (fa: Iterable<A>): Iterable<A> => ({
+    *[Symbol.iterator]() {
+      const uniques: Array<A> = [];
 
-    return {
-      *[Symbol.iterator]() {
-        for (const a of fa) {
-          if (uniques.every((o) => !E.equals(o, a))) {
-            uniques.push(a);
-            yield a;
-          }
+      for (const a of fa) {
+        if (uniques.every((o) => !E.equals(o, a))) {
+          uniques.push(a);
+          yield a;
         }
-      },
-    };
-  };
+      }
+    },
+  });
+
+/**
+ * Creates a new `Iterable` removing duplicate elements, keeping the first
+ * occurrence, where two elements are duplicates when `key` gives them the
+ * same key. Keys are compared as a `Set` compares them (SameValueZero: by
+ * value for primitives, by reference for objects), so this is linear.
+ *
+ * @category filtering
+ * @since 0.7.0
+ */
+export const uniqBy =
+  <A>(key: (a: A) => unknown) =>
+  (fa: Iterable<A>): Iterable<A> => ({
+    *[Symbol.iterator]() {
+      const seen = new Set<unknown>();
+
+      for (const a of fa) {
+        const k = key(a);
+        if (!seen.has(k)) {
+          seen.add(k);
+          yield a;
+        }
+      }
+    },
+  });
 
 /**
  * @category mapping
@@ -490,7 +506,7 @@ export const uniq =
  */
 export function transform<A, B>(
   transform: (a: A) => Option<B>,
-  flush?: () => B
+  flush?: () => B,
 ) {
   return (fa: Iterable<A>): Iterable<B> => ({
     *[Symbol.iterator]() {
@@ -570,7 +586,7 @@ export const apS = /*#__PURE__*/ apS_(Apply);
  */
 export const reduceWithIndex: <A, B>(
   b: B,
-  f: (i: number, b: B, a: A) => B
+  f: (i: number, b: B, a: A) => B,
 ) => (fa: Iterable<A>) => B = (b, f) => (fa) => {
   let i = 0;
   let out = b;
@@ -586,7 +602,7 @@ export const reduceWithIndex: <A, B>(
  */
 export const reduce: <A, B>(
   b: B,
-  f: (b: B, a: A) => B
+  f: (b: B, a: A) => B,
 ) => (fa: Iterable<A>) => B = (b, f) =>
   reduceWithIndex(b, (_, b, a) => f(b, a));
 
@@ -600,7 +616,7 @@ export const foldMapWithIndex =
   (fa: Iterable<A>): M =>
     pipe(
       fa,
-      reduceWithIndex(M.empty, (i, b, a) => M.concat(b, f(i, a)))
+      reduceWithIndex(M.empty, (i, b, a) => M.concat(b, f(i, a))),
     );
 
 /**
@@ -608,7 +624,7 @@ export const foldMapWithIndex =
  * @since 1.0.0
  */
 export const foldMap: <M>(
-  M: Monoid<M>
+  M: Monoid<M>,
 ) => <A>(f: (a: A) => M) => (fa: Iterable<A>) => M = (M) => {
   const foldMapWithIndexM = foldMapWithIndex(M);
   return (f) => foldMapWithIndexM((_, a) => f(a));

@@ -1,5 +1,5 @@
 # dependencies
-/node_modules
+node_modules/
 /.pnp
 .pnp.js
 
@@ -40,3 +40,6 @@ yarn-error.log*
 dist/
 build/
 .npmrc
+
+# hegel example database (failing examples replayed on the next run)
+.hegel/

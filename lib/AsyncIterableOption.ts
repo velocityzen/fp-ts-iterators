@@ -8,62 +8,57 @@
  *
  * @since 1.0.0
  */
-import { Applicative1 } from "fp-ts/lib/Applicative";
+import { Applicative1 } from "fp-ts/lib/Applicative.js";
 import {
   Apply1,
   apFirst as apFirst_,
   apS as apS_,
   apSecond as apSecond_,
-} from "fp-ts/lib/Apply";
-import * as A from "fp-ts/lib/Array";
-import * as chainable from "fp-ts/lib/Chain";
-import { Compactable1, compact as compact_ } from "fp-ts/lib/Compactable";
-import { Either } from "fp-ts/lib/Either";
+} from "fp-ts/lib/Apply.js";
+import * as chainable from "fp-ts/lib/Chain.js";
+import { Compactable1, compact as compact_ } from "fp-ts/lib/Compactable.js";
+import { Either, isLeft, right } from "fp-ts/lib/Either.js";
 import {
   filterMap as filterMap_,
   filter as filter_,
-} from "fp-ts/lib/Filterable";
-import { FromEither1, fromEitherK as fromEitherK_ } from "fp-ts/lib/FromEither";
-import { FromIO1, fromIOK as fromIOK_ } from "fp-ts/lib/FromIO";
-import { FromTask1, fromTaskK as fromTaskK_ } from "fp-ts/lib/FromTask";
+} from "fp-ts/lib/Filterable.js";
+import {
+  FromEither1,
+  fromEitherK as fromEitherK_,
+} from "fp-ts/lib/FromEither.js";
+import { FromIO1, fromIOK as fromIOK_ } from "fp-ts/lib/FromIO.js";
+import { FromTask1, fromTaskK as fromTaskK_ } from "fp-ts/lib/FromTask.js";
 import {
   Functor1,
   bindTo as bindTo_,
   flap as flap_,
   let as let_,
-} from "fp-ts/lib/Functor";
-import { IO } from "fp-ts/lib/IO";
-import { Monad1 } from "fp-ts/lib/Monad";
-import { MonadIO1 } from "fp-ts/lib/MonadIO";
-import { MonadTask1 } from "fp-ts/lib/MonadTask";
-import { MonadThrow1 } from "fp-ts/lib/MonadThrow";
-import * as O from "fp-ts/lib/Option";
-import { Option } from "fp-ts/lib/Option";
-import * as OT from "fp-ts/lib/OptionT";
-import { Pointed1 } from "fp-ts/lib/Pointed";
-import { Predicate } from "fp-ts/lib/Predicate";
-import { Refinement } from "fp-ts/lib/Refinement";
-import * as T from "fp-ts/lib/Task";
-import { Task } from "fp-ts/lib/Task";
-import * as TE from "fp-ts/lib/TaskEither";
-import { TaskEither } from "fp-ts/lib/TaskEither";
-import * as TO from "fp-ts/lib/TaskOption";
-import { LazyArg, flow, identity, pipe } from "fp-ts/lib/function";
-import * as AI from "./AsyncIterable";
-import { AsyncIterableEither } from "./AsyncIterableEither";
-import { reduceUntilWithIndexLimited } from "./AsyncIterableReduce";
-import * as I from "./Iterable";
-import {
-  asUnit as asUnit_,
-  as as as_,
-  dual,
-  tapIO as tapIO_,
-  tapTask as tapTask_,
-  tap as tap_,
-} from "./internal";
-import { tapEither as tapEither_ } from "./internalEither";
-import { flatMap as flatMap_ } from "./internalOption";
-import { TaskOption } from "fp-ts/lib/TaskOption";
+} from "fp-ts/lib/Functor.js";
+import { IO } from "fp-ts/lib/IO.js";
+import { Monad1 } from "fp-ts/lib/Monad.js";
+import { MonadIO1 } from "fp-ts/lib/MonadIO.js";
+import { MonadTask1 } from "fp-ts/lib/MonadTask.js";
+import { MonadThrow1 } from "fp-ts/lib/MonadThrow.js";
+import * as O from "fp-ts/lib/Option.js";
+import { Option } from "fp-ts/lib/Option.js";
+import * as OT from "fp-ts/lib/OptionT.js";
+import { Pointed1 } from "fp-ts/lib/Pointed.js";
+import { Predicate } from "fp-ts/lib/Predicate.js";
+import { Refinement } from "fp-ts/lib/Refinement.js";
+import * as T from "fp-ts/lib/Task.js";
+import { Task } from "fp-ts/lib/Task.js";
+import * as TE from "fp-ts/lib/TaskEither.js";
+import { TaskEither } from "fp-ts/lib/TaskEither.js";
+import * as TO from "fp-ts/lib/TaskOption.js";
+import { LazyArg, flow, identity, pipe } from "fp-ts/lib/function.js";
+import * as AI from "./AsyncIterable.js";
+import { AsyncIterableEither } from "./AsyncIterableEither.js";
+import { collect } from "./internalReduce.js";
+import * as I from "./Iterable.js";
+import { asUnit as asUnit_, as as as_, dual, tap as tap_ } from "./internal.js";
+import { flatMap as flatMap_ } from "./internalOption.js";
+import { consume, fromPull } from "./internalProtocol.js";
+import { TaskOption } from "fp-ts/lib/TaskOption.js";
 
 /**
  * @category model
@@ -216,6 +211,10 @@ export const fromIterable: <A>(fa: Iterable<A>) => AsyncIterableOption<A> =
   someIterable;
 
 /**
+ * Lifts an iterable of this library into an `AsyncIterableOption`. Convert an
+ * async iterable from outside the library with `AsyncIterable.fromAsyncIterable`
+ * first.
+ *
  * @category conversions
  * @since 1.0.0
  */
@@ -358,17 +357,14 @@ export const fromNullable: <A>(a: A) => AsyncIterableOption<NonNullable<A>> =
  * @since 1.0.0
  */
 export function tryCatch<A>(fa: AsyncIterable<A>): AsyncIterableOption<A> {
-  return {
-    async *[Symbol.asyncIterator]() {
-      try {
-        for await (const a of fa) {
-          yield O.some(a);
-        }
-      } catch (_e: unknown) {
-        yield O.none;
-      }
-    },
-  };
+  const pull = consume(fa);
+
+  return fromPull(() =>
+    pull().then(
+      (maybeA) => (O.isSome(maybeA) ? O.some(O.some(maybeA.value)) : O.none),
+      () => O.some(O.none),
+    ),
+  );
 }
 
 /**
@@ -427,13 +423,18 @@ export const flatMapIterable =
  */
 export const flatMapEither =
   <E, A, B>(f: (a: A) => Either<E, B>) =>
-  (fa: AsyncIterableOption<A>): AsyncIterableOption<B> => ({
-    async *[Symbol.asyncIterator]() {
-      for await (const a of fa) {
-        yield pipe(a, O.flatMap(flow(f, O.fromEither)));
+  (fa: AsyncIterableOption<A>): AsyncIterableOption<B> => {
+    const pull = consume(fa);
+    return fromPull(async () => {
+      const maybeA = await pull();
+      if (O.isNone(maybeA)) {
+        return O.none;
       }
-    },
-  });
+
+      const a = maybeA.value;
+      return O.some(pipe(a, O.flatMap(flow(f, O.fromEither))));
+    });
+  };
 
 /**
  * @category sequencing
@@ -441,13 +442,18 @@ export const flatMapEither =
  */
 export const flatMapOption =
   <A, B>(f: (a: A) => Option<B>) =>
-  (fa: AsyncIterableOption<A>): AsyncIterableOption<B> => ({
-    async *[Symbol.asyncIterator]() {
-      for await (const a of fa) {
-        yield pipe(a, O.flatMap(f));
+  (fa: AsyncIterableOption<A>): AsyncIterableOption<B> => {
+    const pull = consume(fa);
+    return fromPull(async () => {
+      const maybeA = await pull();
+      if (O.isNone(maybeA)) {
+        return O.none;
       }
-    },
-  });
+
+      const a = maybeA.value;
+      return O.some(pipe(a, O.flatMap(f)));
+    });
+  };
 
 /**
  * @category sequencing
@@ -455,13 +461,18 @@ export const flatMapOption =
  */
 export const flatMapTask =
   <A, B>(f: (a: A) => T.Task<B>) =>
-  (fa: AsyncIterableOption<A>): AsyncIterableOption<B> => ({
-    async *[Symbol.asyncIterator]() {
-      for await (const a of fa) {
-        yield await pipe(a, TO.fromOption, TO.flatMapTask(f))();
+  (fa: AsyncIterableOption<A>): AsyncIterableOption<B> => {
+    const pull = consume(fa);
+    return fromPull(async () => {
+      const maybeA = await pull();
+      if (O.isNone(maybeA)) {
+        return O.none;
       }
-    },
-  });
+
+      const a = maybeA.value;
+      return O.some(O.isNone(a) ? a : O.some(await f(a.value)()));
+    });
+  };
 
 /**
  * @category sequencing
@@ -469,17 +480,18 @@ export const flatMapTask =
  */
 export const flatMapTaskEither =
   <E, A, B>(f: (a: A) => TE.TaskEither<E, B>) =>
-  (fa: AsyncIterableOption<A>): AsyncIterableOption<B> => ({
-    async *[Symbol.asyncIterator]() {
-      for await (const a of fa) {
-        yield await pipe(
-          a,
-          TO.fromOption,
-          TO.flatMap(flow(f, T.map(O.fromEither))),
-        )();
+  (fa: AsyncIterableOption<A>): AsyncIterableOption<B> => {
+    const pull = consume(fa);
+    return fromPull(async () => {
+      const maybeA = await pull();
+      if (O.isNone(maybeA)) {
+        return O.none;
       }
-    },
-  });
+
+      const a = maybeA.value;
+      return O.some(O.isNone(a) ? a : O.fromEither(await f(a.value)()));
+    });
+  };
 
 /**
  * @category sequencing
@@ -487,13 +499,18 @@ export const flatMapTaskEither =
  */
 export const flatMapTaskOption =
   <A, B>(f: (a: A) => TO.TaskOption<B>) =>
-  (fa: AsyncIterableOption<A>): AsyncIterableOption<B> => ({
-    async *[Symbol.asyncIterator]() {
-      for await (const a of fa) {
-        yield await pipe(a, TO.fromOption, TO.flatMap(f))();
+  (fa: AsyncIterableOption<A>): AsyncIterableOption<B> => {
+    const pull = consume(fa);
+    return fromPull(async () => {
+      const maybeA = await pull();
+      if (O.isNone(maybeA)) {
+        return O.none;
       }
-    },
-  });
+
+      const a = maybeA.value;
+      return O.some(O.isNone(a) ? a : await f(a.value)());
+    });
+  };
 
 /**
  * @category sequencing
@@ -726,7 +743,17 @@ export const tapEither: {
     self: AsyncIterableOption<A>,
     f: (a: A) => Either<E, _>,
   ): AsyncIterableOption<A>;
-} = /*#__PURE__*/ dual(2, tapEither_(FromEither, Chain));
+} = /*#__PURE__*/ dual(
+  2,
+  <A, E, _>(
+    self: AsyncIterableOption<A>,
+    f: (a: A) => Either<E, _>,
+  ): AsyncIterableOption<A> =>
+    pipe(
+      self,
+      AI.map(O.flatMap((a: A) => (isLeft(f(a)) ? O.none : O.some(a)))),
+    ),
+);
 
 /**
  * @category combinators
@@ -740,7 +767,20 @@ export const tapIO: {
     self: AsyncIterableOption<A>,
     f: (a: A) => IO<_>,
   ): AsyncIterableOption<A>;
-} = /*#__PURE__*/ dual(2, tapIO_(FromIO, Chain));
+} = /*#__PURE__*/ dual(
+  2,
+  <A, _>(
+    self: AsyncIterableOption<A>,
+    f: (a: A) => IO<_>,
+  ): AsyncIterableOption<A> =>
+    pipe(
+      self,
+      map((a: A) => {
+        f(a)();
+        return a;
+      }),
+    ),
+);
 
 /**
  * @category combinators
@@ -754,7 +794,17 @@ export const tapTask: {
     self: AsyncIterableOption<A>,
     f: (a: A) => Task<_>,
   ): AsyncIterableOption<A>;
-} = /*#__PURE__*/ dual(2, tapTask_(FromTask, Chain));
+} = /*#__PURE__*/ dual(
+  2,
+  <A, _>(
+    self: AsyncIterableOption<A>,
+    f: (a: A) => Task<_>,
+  ): AsyncIterableOption<A> =>
+    pipe(
+      self,
+      flatMapTask((a: A) => () => f(a)().then(() => a)),
+    ),
+);
 
 /**
  * @category combinators
@@ -773,7 +823,16 @@ export const tapTaskEither: {
   <A, _E, _B>(
     self: AsyncIterableOption<A>,
     f: (a: A) => TaskEither<_E, _B>,
-  ): AsyncIterableOption<A> => tap(self, fromTaskEitherK(f)),
+  ): AsyncIterableOption<A> =>
+    pipe(
+      self,
+      flatMapTaskEither(
+        (a: A) => () =>
+          f(a)().then((result): Either<_E, A> =>
+            isLeft(result) ? result : right(a),
+          ),
+      ),
+    ),
 );
 
 /**
@@ -793,12 +852,13 @@ export const tapTaskOption: {
   <A, _>(
     self: AsyncIterableOption<A>,
     f: (a: A) => TaskOption<_>,
-  ): AsyncIterableOption<A> => tap(self, fromTaskOptionK(f)),
+  ): AsyncIterableOption<A> =>
+    pipe(
+      self,
+      flatMapTaskOption((a: A) => () => f(a)().then(O.as(a))),
+    ),
 );
 
-// -------------------------------------------------------------------------------------
-// do notation
-// -------------------------------------------------------------------------------------
 /**
  * @category do notation
  * @since 1.0.0
@@ -832,21 +892,27 @@ export {
 export const apS = /*#__PURE__*/ apS_(Apply);
 
 /**
- * returns compacted Iterable
- * the order of the results does not corresponds to the order of async iterator elements
+ * Collects the `Some` values into an Iterable, stopping at the first `None`,
+ * the way the `AsyncIterableEither` folds stop at the first `Left`.
+ * See [`toArrayPar`](#toarraypar) for details, including the order and
+ * `keepOrder`.
+ *
  * @category folding
  * @since 1.0.0
  */
-export function toIterableLimited<A>(limit: number) {
-  return flow(toArrayLimited<A>(limit), T.map(I.fromReadonlyArray));
+export function toIterablePar<A>(limit: number, options?: AI.OrderOptions) {
+  return flow(toArrayPar<A>(limit, options), T.map(I.fromReadonlyArray));
 }
 
 /**
+ * Same as [`toIterablePar`](#toiterablepar).
+ *
+ * @deprecated Use [`toIterablePar`](#toiterablepar). Kept as an alias, to be removed in the next major version.
  * @category folding
  * @since 1.0.0
  */
-export function toIterablePar<A>(limit: number) {
-  return toIterableLimited<A>(limit);
+export function toIterableLimited<A>(limit: number, options?: AI.OrderOptions) {
+  return toIterablePar<A>(limit, options);
 }
 
 /**
@@ -854,38 +920,48 @@ export function toIterablePar<A>(limit: number) {
  * @since 1.0.0
  */
 export function toIterableSeq<A>() {
-  return toIterableLimited<A>(1);
+  return toIterablePar<A>(1);
 }
 
 /**
- *  returns compacted Array
- *  the order of the results does not corresponds to the order of async iterator elements
- *  if you need to keep the order use AsyncIterator version of this function
- *  @category folding
- *  @since 1.0.0
+ * Collects the `Some` values into an Array, stopping at the first `None`,
+ * the way the `AsyncIterableEither` folds stop at the first `Left`.
+ * A `None` (for example an error caught by `tryCatch`) ends the fold, and
+ * no new pull starts after it.
+ *
+ * By default values come as their pulls finish, and the fold stops at the
+ * first `None` to arrive. With `{ keepOrder: true }` values come in the order
+ * their pulls started, and "first" means first in that order, so for a source
+ * read directly, or through one-to-one combinators, the result is the same as
+ * `toArraySeq`: every value before the first `None`, in source order.
+ *
+ * To skip `None` values and keep going instead, collect with
+ * `AsyncIterable.toArraySeq()` and apply `Array.compact`.
+ *
+ * @category folding
+ * @since 1.0.0
  */
-export function toArrayLimited<A>(limit: number) {
-  return reduceUntilWithIndexLimited<Option<A>, Array<A>>(
-    limit,
-    O.isSome,
-    A.zero<A>(),
-    (_, b, a) => {
-      if (O.isNone(a)) {
-        return b;
-      }
-
-      b.push(a.value);
-      return b;
-    },
+export function toArrayPar<A>(
+  limit: number,
+  options?: AI.OrderOptions,
+): (fa: AsyncIterableOption<A>) => Task<Array<A>> {
+  return flow(
+    collect<Option<A>>(limit, O.isSome, options?.keepOrder),
+    T.map(({ values }) =>
+      values.flatMap((a) => (O.isSome(a) ? [a.value] : [])),
+    ),
   );
 }
 
 /**
+ * Same as [`toArrayPar`](#toarraypar).
+ *
+ * @deprecated Use [`toArrayPar`](#toarraypar). Kept as an alias, to be removed in the next major version.
  * @category folding
  * @since 1.0.0
  */
-export function toArrayPar<A>(limit: number) {
-  return toArrayLimited<A>(limit);
+export function toArrayLimited<A>(limit: number, options?: AI.OrderOptions) {
+  return toArrayPar<A>(limit, options);
 }
 
 /**
@@ -893,5 +969,5 @@ export function toArrayPar<A>(limit: number) {
  * @since 1.0.0
  */
 export function toArraySeq<A>() {
-  return toArrayLimited<A>(1);
+  return toArrayPar<A>(1);
 }

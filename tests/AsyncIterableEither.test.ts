@@ -570,7 +570,8 @@ describe("AsyncIterableEither", () => {
       ),
       AI.toArraySeq(),
       T.map((value) => {
-        expect(value).toStrictEqual([E.right(1), E.left("bar"), E.left("bar")]);
+        // the Left passes through; only the Right with no value becomes onNone()
+        expect(value).toStrictEqual([E.right(1), E.left("b"), E.left("bar")]);
       }),
     );
 
@@ -976,5 +977,129 @@ describe("AsyncIterableEither", () => {
     )();
 
     expect(ref).toStrictEqual(["4"]);
+  });
+});
+
+describe("flatMapTaskOption (MM-1127)", () => {
+  test("passes a Left through unchanged", async () => {
+    const values = await pipe(
+      AI.fromIterable([E.left("failed"), E.right(1), E.right(2)]),
+      AIE.flatMapTaskOption(
+        (n: number) => (n === 1 ? TO.some(n * 10) : TO.none),
+        () => "none",
+      ),
+      AI.toArraySeq(),
+    )();
+
+    expect(values).toStrictEqual([
+      E.left("failed"),
+      E.right(10),
+      E.left("none"),
+    ]);
+  });
+});
+
+describe("*WithIndex counts every element (MM-1124)", () => {
+  const source = () =>
+    AI.fromIterable<E.Either<string, string>>([
+      E.left("x"),
+      E.right("a"),
+      E.right("b"),
+    ]);
+
+  test("filterWithIndex and filterMapWithIndex agree", async () => {
+    const keepOdd = (i: number) => i % 2 === 1;
+
+    expect(
+      await pipe(source(), AIE.filterWithIndex(keepOdd), AI.toArraySeq())(),
+    ).toStrictEqual([E.left("x"), E.right("a")]);
+    expect(
+      await pipe(
+        source(),
+        AIE.filterMapWithIndex((i, a: string) =>
+          keepOdd(i) ? O.some(a) : O.none,
+        ),
+        AI.toArraySeq(),
+      )(),
+    ).toStrictEqual([E.left("x"), E.right("a")]);
+  });
+
+  test("the task variants pass the same index", async () => {
+    const seen: Array<number> = [];
+    const record = (i: number) => {
+      seen.push(i);
+      return true;
+    };
+
+    await pipe(
+      source(),
+      AIE.filterTaskEitherWithIndex((i) => TE.of(record(i))),
+      AI.toArraySeq(),
+    )();
+    await pipe(
+      source(),
+      AIE.filterMapTaskWithIndex((i, a: string) =>
+        T.of(O.some(record(i) && a)),
+      ),
+      AI.toArraySeq(),
+    )();
+
+    expect(seen).toStrictEqual([1, 2, 1, 2]);
+  });
+});
+
+describe("tap variants (MM-1126)", () => {
+  test("tapErrorTaskEither keeps the Left unless the effect fails", async () => {
+    const values = await pipe(
+      AI.fromIterable<E.Either<string, number>>([
+        E.left("keep"),
+        E.left("replace"),
+        E.right(1),
+      ]),
+      AIE.tapErrorTaskEither((e: string) =>
+        e === "replace" ? TE.left("replaced") : TE.right(0),
+      ),
+      AI.toArraySeq(),
+    )();
+
+    expect(values).toStrictEqual([
+      E.left("keep"),
+      E.left("replaced"),
+      E.right(1),
+    ]);
+  });
+
+  test("tapEither turns a failed check into its Left", async () => {
+    const values = await pipe(
+      AIE.fromIterable([1, 2, 3]),
+      AIE.tapEither((n: number) => (n === 2 ? E.left("two") : E.right(n))),
+      AI.toArraySeq(),
+    )();
+
+    expect(values).toStrictEqual([E.right(1), E.left("two"), E.right(3)]);
+  });
+
+  test("tapTaskEither keeps the source order under toArrayPar", async () => {
+    let cursor = 0;
+    const delays = [20, 0, 5];
+    const source = {
+      async *[Symbol.asyncIterator]() {
+        const i = cursor++;
+        if (i < delays.length) {
+          await new Promise((resolve) => setTimeout(resolve, delays[i]));
+          yield E.right(i);
+        }
+      },
+    };
+
+    const values = await pipe(
+      source,
+      AIE.tapTaskEither((n: number) =>
+        n === 1 ? TE.left("one") : TE.right(n),
+      ),
+      AI.toArrayPar(3, { keepOrder: true }),
+    )();
+
+    expect(values).toStrictEqual([E.right(0), E.left("one"), E.right(2)]);
   });
 });

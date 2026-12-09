@@ -5,9 +5,9 @@
  *
  * @since 1.0.0
  */
-import { Task } from "fp-ts/lib/Task";
-import { LazyArg } from "fp-ts/lib/function";
-import * as G from "./Generator";
+import { Task } from "fp-ts/lib/Task.js";
+import { LazyArg } from "fp-ts/lib/function.js";
+import * as G from "./Generator.js";
 
 /**
  * @category conversions

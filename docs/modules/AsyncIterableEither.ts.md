@@ -86,12 +86,12 @@ Added in v1.0.0
   - [filterTaskWithIndex](#filtertaskwithindex)
   - [filterWithIndex](#filterwithindex)
 - [folding](#folding)
-  - [toArrayLimited](#toarraylimited)
   - [toArrayPar](#toarraypar)
   - [toArraySeq](#toarrayseq)
-  - [toIterableLimited](#toiterablelimited)
   - [toIterablePar](#toiterablepar)
   - [toIterableSeq](#toiterableseq)
+  - [~~toArrayLimited~~](#toarraylimited)
+  - [~~toIterableLimited~~](#toiterablelimited)
 - [instances](#instances)
   - [Applicative](#applicative)
   - [Apply](#apply)
@@ -393,6 +393,10 @@ Added in v1.0.0
 # conversions
 
 ## fromAsyncIterable
+
+Lifts an iterable of this library into an `AsyncIterableEither`. Convert an
+async iterable from outside the library with `AsyncIterable.fromAsyncIterable`
+first.
 
 **Signature**
 
@@ -775,6 +779,9 @@ Added in v1.0.0
 
 ## filterMapTaskEitherWithIndex
 
+The index is the element's position in the stream, `Left`s included,
+whatever order parallel pulls finish in.
+
 **Signature**
 
 ```ts
@@ -786,6 +793,9 @@ export declare const filterMapTaskEitherWithIndex: <E, A, B>(
 Added in v1.0.0
 
 ## filterMapTaskWithIndex
+
+The index is the element's position in the stream, `Left`s included,
+whatever order parallel pulls finish in.
 
 **Signature**
 
@@ -800,6 +810,9 @@ Added in v1.0.0
 ## filterMapWithIndex
 
 Same as [`filter`](#filter), but passing also the index to the iterating function.
+
+The index is the element's position in the stream, `Left`s included,
+whatever order parallel pulls finish in.
 
 **Signature**
 
@@ -833,13 +846,16 @@ export declare const filterTaskEither: {
   <E, A>(predicate: PredicateTaskEither<E, A>): <B extends A>(
     fb: AsyncIterableEither<E, B>
   ) => AsyncIterableEither<E, B>
-  <E, A>(predicate: PredicateTaskEither<E, A>): (fa: AsyncIterableEither<E, A>) => AsyncIterable<A>
+  <E, A>(predicate: PredicateTaskEither<E, A>): (fa: AsyncIterableEither<E, A>) => AsyncIterableEither<E, A>
 }
 ```
 
 Added in v1.0.0
 
 ## filterTaskEitherWithIndex
+
+The index is the element's position in the stream, `Left`s included,
+whatever order parallel pulls finish in.
 
 **Signature**
 
@@ -857,6 +873,9 @@ export declare const filterTaskEitherWithIndex: {
 Added in v1.0.0
 
 ## filterTaskWithIndex
+
+The index is the element's position in the stream, `Left`s included,
+whatever order parallel pulls finish in.
 
 **Signature**
 
@@ -877,6 +896,9 @@ Added in v1.0.0
 
 Same as [`filter`](#filter), but passing also the index to the iterating function.
 
+The index is the element's position in the stream, `Left`s included,
+whatever order parallel pulls finish in.
+
 **Signature**
 
 ```ts
@@ -885,7 +907,7 @@ export declare const filterWithIndex: {
     fa: AsyncIterableEither<E, A>
   ) => AsyncIterableEither<E, B>
   <E, A>(predicateWithIndex: PredicateWithIndex<number, A>): <B extends A>(
-    fb: AsyncIterableEither<E, A>
+    fb: AsyncIterableEither<E, B>
   ) => AsyncIterableEither<E, B>
   <E, A>(predicateWithIndex: PredicateWithIndex<number, A>): (
     fa: AsyncIterableEither<E, A>
@@ -897,24 +919,24 @@ Added in v1.0.0
 
 # folding
 
-## toArrayLimited
-
-preserves the order of elements coming from async iterator and corresponding results
-
-**Signature**
-
-```ts
-export declare function toArrayLimited<E, A>(limit: number)
-```
-
-Added in v1.0.0
-
 ## toArrayPar
 
+Collects the `Right` values into an Array, pulling up to `limit` at a time,
+and stops at the first `Left`.
+
+By default values come as their pulls finish, and the fold stops at the
+first `Left` to arrive. With `{ keepOrder: true }` values come in the order
+their pulls started, and "first" means first in that order, so for a source
+read directly, or through one-to-one combinators, the result is the same as
+`toArraySeq`: every `Right` in source order, or the first `Left`.
+
 **Signature**
 
 ```ts
-export declare function toArrayPar<E, A>(limit: number)
+export declare function toArrayPar<E, A>(
+  limit: number,
+  options?: AI.OrderOptions
+): (fa: AsyncIterableEither<E, A>) => TE.TaskEither<E, Array<A>>
 ```
 
 Added in v1.0.0
@@ -929,24 +951,16 @@ export declare function toArraySeq<E, A>()
 
 Added in v1.0.0
 
-## toIterableLimited
-
-the order of the results does not corresponds to the order of async iterator elements
-
-**Signature**
-
-```ts
-export declare function toIterableLimited<E, A>(limit: number)
-```
-
-Added in v1.0.0
-
 ## toIterablePar
 
+Collects the `Right` values into an Iterable, pulling up to `limit` at a
+time, and stops at the first `Left`. See [`toArrayPar`](#toarraypar) for
+the order, and `keepOrder`.
+
 **Signature**
 
 ```ts
-export declare function toIterablePar<E, A>(limit: number)
+export declare function toIterablePar<E, A>(limit: number, options?: AI.OrderOptions)
 ```
 
 Added in v1.0.0
@@ -957,6 +971,30 @@ Added in v1.0.0
 
 ```ts
 export declare function toIterableSeq<E, A>()
+```
+
+Added in v1.0.0
+
+## ~~toArrayLimited~~
+
+Same as [`toArrayPar`](#toarraypar).
+
+**Signature**
+
+```ts
+export declare function toArrayLimited<E, A>(limit: number, options?: AI.OrderOptions)
+```
+
+Added in v1.0.0
+
+## ~~toIterableLimited~~
+
+Same as [`toIterablePar`](#toiterablepar).
+
+**Signature**
+
+```ts
+export declare function toIterableLimited<E, A>(limit: number, options?: AI.OrderOptions)
 ```
 
 Added in v1.0.0
@@ -1034,8 +1072,6 @@ export declare const Functor: Functor2<'AsyncIterableEither'>
 Added in v1.0.0
 
 ## Monad
-
-/\*\*
 
 **Signature**
 

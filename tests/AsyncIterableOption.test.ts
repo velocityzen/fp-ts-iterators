@@ -610,3 +610,66 @@ describe("AsyncIterableOptions", () => {
     expect(values).toStrictEqual([O.some(1), O.none, O.some(3)]);
   });
 });
+
+describe("AsyncIterableOption folds stop at the first None", () => {
+  test.each([
+    ["toArraySeq", AIO.toArraySeq<number>()],
+    ["toArrayPar(1)", AIO.toArrayPar<number>(1)],
+  ])(
+    "%s collects up to the None and pulls nothing after it",
+    async (_, fold) => {
+      const items = [O.some(1), O.none, O.some(2)];
+      let pulls = 0;
+      const source: AsyncIterable<O.Option<number>> = {
+        async *[Symbol.asyncIterator]() {
+          const i = pulls++;
+          if (i < items.length) {
+            yield items[i];
+          }
+        },
+      };
+
+      expect(await fold(source)()).toStrictEqual([1]);
+      expect(pulls).toBe(2);
+    },
+  );
+
+  test("toIterableSeq stops at the None too", async () => {
+    const values = await pipe(
+      AI.fromIterable([O.some(1), O.none, O.some(2)]),
+      AIO.toIterableSeq(),
+    )();
+
+    expect(Array.from(values)).toStrictEqual([1]);
+  });
+
+  test("AsyncIterable.toArraySeq with Array.compact skips None instead", async () => {
+    const values = await pipe(
+      AI.fromIterable([O.some(1), O.none, O.some(2)]),
+      AI.toArraySeq(),
+      T.map(A.compact),
+    )();
+
+    expect(values).toStrictEqual([1, 2]);
+  });
+});
+
+describe("tap variants (MM-1126)", () => {
+  test("tapEither and tapTaskOption turn a failed check into None", async () => {
+    expect(
+      await pipe(
+        AIO.fromIterable([1, 2, 3]),
+        AIO.tapEither((n: number) => (n === 2 ? E.left("two") : E.right(n))),
+        AI.toArraySeq(),
+      )(),
+    ).toStrictEqual([O.some(1), O.none, O.some(3)]);
+
+    expect(
+      await pipe(
+        AIO.fromIterable([1, 2, 3]),
+        AIO.tapTaskOption((n: number) => (n === 3 ? TO.none : TO.some(n))),
+        AI.toArraySeq(),
+      )(),
+    ).toStrictEqual([O.some(1), O.some(2), O.none]);
+  });
+});

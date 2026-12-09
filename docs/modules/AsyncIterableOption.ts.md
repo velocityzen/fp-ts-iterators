@@ -64,12 +64,12 @@ Added in v1.0.0
   - [filter](#filter)
   - [filterMap](#filtermap)
 - [folding](#folding)
-  - [toArrayLimited](#toarraylimited)
   - [toArrayPar](#toarraypar)
   - [toArraySeq](#toarrayseq)
-  - [toIterableLimited](#toiterablelimited)
   - [toIterablePar](#toiterablepar)
   - [toIterableSeq](#toiterableseq)
+  - [~~toArrayLimited~~](#toarraylimited)
+  - [~~toIterableLimited~~](#toiterablelimited)
 - [instances](#instances)
   - [Applicative](#applicative)
   - [Apply](#apply)
@@ -328,6 +328,10 @@ Added in v1.0.0
 
 ## fromAsyncIterable
 
+Lifts an iterable of this library into an `AsyncIterableOption`. Convert an
+async iterable from outside the library with `AsyncIterable.fromAsyncIterable`
+first.
+
 **Signature**
 
 ```ts
@@ -555,26 +559,29 @@ Added in v1.0.0
 
 # folding
 
-## toArrayLimited
-
-returns compacted Array
-the order of the results does not corresponds to the order of async iterator elements
-if you need to keep the order use AsyncIterator version of this function
-
-**Signature**
-
-```ts
-export declare function toArrayLimited<A>(limit: number)
-```
-
-Added in v1.0.0
-
 ## toArrayPar
 
+Collects the `Some` values into an Array, stopping at the first `None`,
+the way the `AsyncIterableEither` folds stop at the first `Left`.
+A `None` (for example an error caught by `tryCatch`) ends the fold, and
+no new pull starts after it.
+
+By default values come as their pulls finish, and the fold stops at the
+first `None` to arrive. With `{ keepOrder: true }` values come in the order
+their pulls started, and "first" means first in that order, so for a source
+read directly, or through one-to-one combinators, the result is the same as
+`toArraySeq`: every value before the first `None`, in source order.
+
+To skip `None` values and keep going instead, collect with
+`AsyncIterable.toArraySeq()` and apply `Array.compact`.
+
 **Signature**
 
 ```ts
-export declare function toArrayPar<A>(limit: number)
+export declare function toArrayPar<A>(
+  limit: number,
+  options?: AI.OrderOptions
+): (fa: AsyncIterableOption<A>) => Task<Array<A>>
 ```
 
 Added in v1.0.0
@@ -589,25 +596,17 @@ export declare function toArraySeq<A>()
 
 Added in v1.0.0
 
-## toIterableLimited
-
-returns compacted Iterable
-the order of the results does not corresponds to the order of async iterator elements
-
-**Signature**
-
-```ts
-export declare function toIterableLimited<A>(limit: number)
-```
-
-Added in v1.0.0
-
 ## toIterablePar
 
+Collects the `Some` values into an Iterable, stopping at the first `None`,
+the way the `AsyncIterableEither` folds stop at the first `Left`.
+See [`toArrayPar`](#toarraypar) for details, including the order and
+`keepOrder`.
+
 **Signature**
 
 ```ts
-export declare function toIterablePar<A>(limit: number)
+export declare function toIterablePar<A>(limit: number, options?: AI.OrderOptions)
 ```
 
 Added in v1.0.0
@@ -618,6 +617,30 @@ Added in v1.0.0
 
 ```ts
 export declare function toIterableSeq<A>()
+```
+
+Added in v1.0.0
+
+## ~~toArrayLimited~~
+
+Same as [`toArrayPar`](#toarraypar).
+
+**Signature**
+
+```ts
+export declare function toArrayLimited<A>(limit: number, options?: AI.OrderOptions)
+```
+
+Added in v1.0.0
+
+## ~~toIterableLimited~~
+
+Same as [`toIterablePar`](#toiterablepar).
+
+**Signature**
+
+```ts
+export declare function toIterableLimited<A>(limit: number, options?: AI.OrderOptions)
 ```
 
 Added in v1.0.0

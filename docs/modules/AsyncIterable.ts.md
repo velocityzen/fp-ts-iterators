@@ -35,10 +35,12 @@ Added in v1.0.0
   - [unfoldTask](#unfoldtask)
 - [conversions](#conversions)
   - [fromAsyncGenerator](#fromasyncgenerator)
+  - [fromAsyncIterable](#fromasynciterable)
   - [fromIO](#fromio)
   - [fromIterable](#fromiterable)
   - [fromLazyArg](#fromlazyarg)
   - [fromTask](#fromtask)
+  - [toAsyncGenerator](#toasyncgenerator)
 - [do notation](#do-notation)
   - [Do](#do)
   - [apS](#aps)
@@ -60,16 +62,17 @@ Added in v1.0.0
   - [lefts](#lefts)
   - [rights](#rights)
   - [uniq](#uniq)
+  - [uniqBy](#uniqby)
 - [folding](#folding)
   - [foldMapPar](#foldmappar)
   - [foldMapSeq](#foldmapseq)
   - [foldMapWithIndexPar](#foldmapwithindexpar)
-  - [toArrayLimited](#toarraylimited)
   - [toArrayPar](#toarraypar)
   - [toArraySeq](#toarrayseq)
-  - [toIterableLimited](#toiterablelimited)
   - [toIterablePar](#toiterablepar)
   - [toIterableSeq](#toiterableseq)
+  - [~~toArrayLimited~~](#toarraylimited)
+  - [~~toIterableLimited~~](#toiterablelimited)
 - [instances](#instances)
   - [Applicative](#applicative)
   - [Apply](#apply)
@@ -90,6 +93,8 @@ Added in v1.0.0
   - [mapWithIndex](#mapwithindex)
   - [transform](#transform)
   - [transformTask](#transformtask)
+- [model](#model)
+  - [OrderOptions (interface)](#orderoptions-interface)
 - [sequencing](#sequencing)
   - [flatMap](#flatmap)
   - [flatMapIterable](#flatmapiterable)
@@ -106,6 +111,11 @@ Added in v1.0.0
 # apply
 
 ## ap
+
+Applies every function to every value, functions first, like `Array.ap`:
+the same as `flatMap((f) => map(f)(fa))`. `fa` is read to the end once,
+when the first function arrives, because every function needs all of its
+values. Nothing is read from `fa` when there are no functions.
 
 **Signature**
 
@@ -136,6 +146,8 @@ export declare const apSecond: <B>(second: AsyncIterable<B>) => <A>(first: Async
 Added in v1.0.0
 
 ## apTask
+
+Like `ap`, for functions that return a `Task`.
 
 **Signature**
 
@@ -243,6 +255,9 @@ Added in v1.0.0
 
 ## of
 
+Every consumer built from it (a combinator or a fold) gets its own copy,
+so one such source can start any number of pipelines.
+
 **Signature**
 
 ```ts
@@ -263,6 +278,10 @@ Added in v1.0.0
 
 ## unfoldTask
 
+Builds an `AsyncIterable` by running `f` on a seed until it returns `None`.
+Steps run one at a time, in pull order, even when pulls start in parallel,
+and the unfold ends after a step rejects.
+
 **Signature**
 
 ```ts
@@ -275,6 +294,10 @@ Added in v1.0.0
 
 ## fromAsyncGenerator
 
+Converts an async generator function into an iterable this library can
+pull. Every consumer built from it (a combinator or a fold) calls `fa` once
+and reads that generator to the end, as `fromAsyncIterable` does.
+
 **Signature**
 
 ```ts
@@ -282,6 +305,27 @@ export declare function fromAsyncGenerator<A>(fa: LazyArg<AsyncGenerator<A>>): A
 ```
 
 Added in v1.0.0
+
+## fromAsyncIterable
+
+Converts a standard async iterable, such as an async generator, a Node
+stream or another library's iterable, into one this library can pull.
+
+The library's own iterables yield one element per `[Symbol.asyncIterator]()`
+call, so they can be pulled in parallel. A standard one is read through a
+single iterator instead: its `next()` calls are queued, and it is never
+closed with `return()`, so stopping early leaves it open. The result can be
+pulled in parallel and is single-use, like the source.
+
+Use it for every async iterable that comes from outside the library.
+
+**Signature**
+
+```ts
+export declare function fromAsyncIterable<A>(fa: AsyncIterable<A>): AsyncIterable<A>
+```
+
+Added in v0.7.0
 
 ## fromIO
 
@@ -295,6 +339,9 @@ Added in v1.0.0
 
 ## fromIterable
 
+Every consumer built from it (a combinator or a fold) gets its own copy,
+so one such source can start any number of pipelines.
+
 **Signature**
 
 ```ts
@@ -304,6 +351,9 @@ export declare const fromIterable: <A>(fa: Iterable<A>) => AsyncIterable<A>
 Added in v1.0.0
 
 ## fromLazyArg
+
+Every consumer built from it (a combinator or a fold) gets its own copy,
+so one such source can start any number of pipelines.
 
 **Signature**
 
@@ -315,6 +365,9 @@ Added in v1.0.0
 
 ## fromTask
 
+Every consumer built from it (a combinator or a fold) gets its own copy,
+so one such source can start any number of pipelines.
+
 **Signature**
 
 ```ts
@@ -323,9 +376,26 @@ export declare const fromTask: <A>(fa: T.Task<A>) => AsyncIterable<A>
 
 Added in v1.0.0
 
+## toAsyncGenerator
+
+Converts an iterable of this library into a standard async generator, for
+`for await` and other code outside the library. It pulls one element at a
+time, in order, and finishes when the source ends.
+
+**Signature**
+
+```ts
+export async function* toAsyncGenerator<A>(fa: AsyncIterable<A>): AsyncGenerator<A>
+```
+
+Added in v0.7.0
+
 # do notation
 
 ## Do
+
+Every consumer built from it (a combinator or a fold) gets its own copy,
+so one such source can start any number of pipelines.
 
 **Signature**
 
@@ -519,7 +589,7 @@ Same as [`filter`](#filter), but passing also the index to the iterating functio
 ```ts
 export declare const filterWithIndex: {
   <A, B extends A>(refinementWithIndex: RefinementWithIndex<number, A, B>): (fa: AsyncIterable<A>) => AsyncIterable<B>
-  <A>(predicateWithIndex: PredicateWithIndex<number, A>): <B extends A>(fb: AsyncIterable<A>) => AsyncIterable<B>
+  <A>(predicateWithIndex: PredicateWithIndex<number, A>): <B extends A>(fb: AsyncIterable<B>) => AsyncIterable<B>
   <A>(predicateWithIndex: PredicateWithIndex<number, A>): (fa: AsyncIterable<A>) => AsyncIterable<A>
 }
 ```
@@ -550,6 +620,10 @@ Added in v1.0.0
 
 Creates a new `AsyncIterable` removing duplicate elements, keeping the first occurrence of an element, based on a `Eq<A>`.
 
+Each element is compared with every unique one kept so far, so this is
+quadratic. When the elements have a key a `Set` can compare, `uniqBy` is
+linear.
+
 **Signature**
 
 ```ts
@@ -558,16 +632,46 @@ export declare const uniq: <A>(E: Eq<A>) => (fa: AsyncIterable<A>) => AsyncItera
 
 Added in v1.0.0
 
+## uniqBy
+
+Creates a new `AsyncIterable` removing duplicate elements, keeping the first
+occurrence, where two elements are duplicates when `key` gives them the
+same key. Keys are compared as a `Set` compares them (SameValueZero: by
+value for primitives, by reference for objects), so this is linear.
+
+Under parallel pulls, "first" is the first to arrive.
+
+**Signature**
+
+```ts
+export declare const uniqBy: <A>(key: (a: A) => unknown) => (fa: AsyncIterable<A>) => AsyncIterable<A>
+```
+
+Added in v0.7.0
+
 # folding
 
 ## foldMapPar
+
+Pulls up to `limit` elements at a time and combines them.
+
+By default they combine as their pulls finish, which with a limit above 1
+need not be source order, so the result is [`foldMapSeq`](#foldmapseq)'s
+only when `M.concat` is commutative. Number addition is not quite: past
+`Number.MAX_SAFE_INTEGER` it rounds, and the order can show in the sum.
+
+With `{ keepOrder: true }` they combine in the order their pulls started,
+which is the source order for a source read directly or through one-to-one
+combinators, so the result is `foldMapSeq`'s for any monoid. A value that
+finishes ahead of an earlier one waits for it.
 
 **Signature**
 
 ```ts
 export declare const foldMapPar: <M>(
   M: Monoid<M>,
-  limit: number
+  limit: number,
+  options?: OrderOptions | undefined
 ) => <A>(f: (a: A) => M) => (fa: AsyncIterable<A>) => T.Task<M>
 ```
 
@@ -585,35 +689,40 @@ Added in v1.0.0
 
 ## foldMapWithIndexPar
 
+Pulls up to `limit` elements at a time and combines them, as
+[`foldMapPar`](#foldmappar) does, in the order their pulls finish unless
+`{ keepOrder: true }` is given. The index is the order the element's pull
+started in, its position in the source for a source read directly.
+
 **Signature**
 
 ```ts
 export declare const foldMapWithIndexPar: <M>(
   M: Monoid<M>,
-  limit: number
+  limit: number,
+  options?: OrderOptions | undefined
 ) => <A>(f: (i: number, a: A) => M) => (fa: AsyncIterable<A>) => T.Task<M>
-```
-
-Added in v1.0.0
-
-## toArrayLimited
-
-preserves the order of elements coming from async iterator and corresponding results
-
-**Signature**
-
-```ts
-export declare function toArrayLimited<A>(limit: number)
 ```
 
 Added in v1.0.0
 
 ## toArrayPar
 
+Collects the values into an Array, pulling up to `limit` at a time.
+
+By default the values come as their pulls finish. With
+`{ keepOrder: true }` they come in the order their pulls started, whatever
+order the pulls finish in, which costs a little. For a source read
+directly, through one-to-one combinators such as `map` and `flatMapTask`,
+or through `flatMap` with `keepOrder`, that is the source order, the same
+as `toArraySeq`. Combinators that skip or expand elements as their reads
+finish (`filter`, `flatMapIterable`, `flatMap` without `keepOrder`) can
+hand out elements in a different order under parallel pulls.
+
 **Signature**
 
 ```ts
-export declare function toArrayPar<A>(limit: number)
+export declare function toArrayPar<A>(limit: number, options?: OrderOptions)
 ```
 
 Added in v1.0.0
@@ -628,24 +737,15 @@ export declare function toArraySeq<A>()
 
 Added in v1.0.0
 
-## toIterableLimited
-
-the order of results does not corresponds to order of async iterator elements
-
-**Signature**
-
-```ts
-export declare function toIterableLimited<A>(limit: number)
-```
-
-Added in v1.0.0
-
 ## toIterablePar
 
+Collects the values into an Iterable, pulling up to `limit` at a time. See
+[`toArrayPar`](#toarraypar) for the order, and `keepOrder`.
+
 **Signature**
 
 ```ts
-export declare function toIterablePar<A>(limit: number)
+export declare function toIterablePar<A>(limit: number, options?: OrderOptions)
 ```
 
 Added in v1.0.0
@@ -656,6 +756,30 @@ Added in v1.0.0
 
 ```ts
 export declare function toIterableSeq<A>()
+```
+
+Added in v1.0.0
+
+## ~~toArrayLimited~~
+
+Same as [`toArrayPar`](#toarraypar).
+
+**Signature**
+
+```ts
+export declare function toArrayLimited<A>(limit: number, options?: OrderOptions)
+```
+
+Added in v1.0.0
+
+## ~~toIterableLimited~~
+
+Same as [`toIterablePar`](#toiterablepar).
+
+**Signature**
+
+```ts
+export declare function toIterableLimited<A>(limit: number, options?: OrderOptions)
 ```
 
 Added in v1.0.0
@@ -851,19 +975,64 @@ export declare function transformTask<A, B>(transform: (a: A) => T.Task<O.Option
 
 Added in v1.0.0
 
-# sequencing
+# model
 
-## flatMap
+## OrderOptions (interface)
+
+Options for combinators and folds that can keep source order under
+parallel pulls, at some cost.
+
+- keepOrder: hand out values in source order. Off by default: values come
+  as their reads finish.
 
 **Signature**
 
 ```ts
-export declare const flatMap: <A, B>(f: (a: A) => AsyncIterable<B>) => (fa: AsyncIterable<A>) => AsyncIterable<B>
+export interface OrderOptions {
+  readonly keepOrder?: boolean
+}
+```
+
+Added in v0.7.0
+
+# sequencing
+
+## flatMap
+
+Reads the inner iterable `f` returns for each element.
+
+With one pull at a time the values come in source order: each inner
+iterable's values in order, then the next one's. Under parallel pulls they
+come as their reads finish, so values from neighbouring inner iterables can
+come interleaved. With `{ keepOrder: true }` they come in source order
+whatever the parallel limit: later inner iterables are read ahead and their
+values held until they are due, at most one for every waiting pull. That
+costs little with a few parallel pulls and up to about half again with
+dozens.
+
+An inner iterable gets one read at a time at first and one more for every
+value it brings, so whatever the limit it is read at most about twice its
+length times. An error from the source, from `f` or from an inner iterable
+rejects one pull, and the stream goes on.
+
+**Signature**
+
+```ts
+export declare const flatMap: <A, B>(
+  f: (a: A) => AsyncIterable<B>,
+  options?: OrderOptions | undefined
+) => (fa: AsyncIterable<A>) => AsyncIterable<B>
 ```
 
 Added in v1.0.0
 
 ## flatMapIterable
+
+Like `flatMap` for a function that returns a sync `Iterable`, without
+turning each one into an `AsyncIterable`. Inner iterables are read lazily,
+one element per pull, so they can be large or infinite. An error from the
+source, from `f` or from an inner iterable rejects one pull, and the
+stream goes on with the next element.
 
 **Signature**
 

@@ -1,0 +1,11 @@
+{
+  "name": "fp-ts-iterators-docs",
+  "private": true,
+  "description": "docs-ts with the TypeScript 5 and Prettier 2 it needs, apart from the library's own toolchain",
+  "devDependencies": {
+    "docs-ts": "0.8.0",
+    "fp-ts": "2.16.11",
+    "prettier": "2.8.8",
+    "typescript": "5.9.3"
+  }
+}

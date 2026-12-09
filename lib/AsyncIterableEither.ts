@@ -8,78 +8,72 @@
  *
  * @since 1.0.0
  */
-import { Applicative2 } from "fp-ts/lib/Applicative";
+import { Applicative2 } from "fp-ts/lib/Applicative.js";
 import {
   Apply2,
   apFirst as apFirst_,
   apS as apS_,
   apSecond as apSecond_,
-} from "fp-ts/lib/Apply";
-import * as A from "fp-ts/lib/Array";
-import * as chainable from "fp-ts/lib/Chain";
-import * as E from "fp-ts/lib/Either";
-import { Either } from "fp-ts/lib/Either";
-import * as ET from "fp-ts/lib/EitherT";
+} from "fp-ts/lib/Apply.js";
+import * as chainable from "fp-ts/lib/Chain.js";
+import * as E from "fp-ts/lib/Either.js";
+import { Either } from "fp-ts/lib/Either.js";
+import * as ET from "fp-ts/lib/EitherT.js";
 import {
   PredicateWithIndex,
   RefinementWithIndex,
-} from "fp-ts/lib/FilterableWithIndex";
+} from "fp-ts/lib/FilterableWithIndex.js";
 import {
   FromEither2,
   fromEitherK as fromEitherK_,
   fromOptionK as fromOptionK_,
   fromOption as fromOption_,
   fromPredicate as fromPredicate_,
-} from "fp-ts/lib/FromEither";
-import { FromIO2, fromIOK as fromIOK_ } from "fp-ts/lib/FromIO";
-import { FromTask2, fromTaskK as fromTaskK_ } from "fp-ts/lib/FromTask";
+} from "fp-ts/lib/FromEither.js";
+import { FromIO2, fromIOK as fromIOK_ } from "fp-ts/lib/FromIO.js";
+import { FromTask2, fromTaskK as fromTaskK_ } from "fp-ts/lib/FromTask.js";
 import {
   Functor2,
   bindTo as bindTo_,
   flap as flap_,
   let as let_,
-} from "fp-ts/lib/Functor";
-import { IO } from "fp-ts/lib/IO";
-import { IOEither } from "fp-ts/lib/IOEither";
-import { Monad2 } from "fp-ts/lib/Monad";
-import { MonadIO2 } from "fp-ts/lib/MonadIO";
-import { MonadThrow2 } from "fp-ts/lib/MonadThrow";
-import * as O from "fp-ts/lib/Option";
-import { Pointed2 } from "fp-ts/lib/Pointed";
-import { Predicate } from "fp-ts/lib/Predicate";
-import { Refinement } from "fp-ts/lib/Refinement";
-import * as T from "fp-ts/lib/Task";
-import * as TE from "fp-ts/lib/TaskEither";
-import * as TO from "fp-ts/lib/TaskOption";
-import { LazyArg, flow, identity, pipe } from "fp-ts/lib/function";
-import { MonadTask2 } from "fp-ts/lib/MonadTask";
-import * as AI from "./AsyncIterable";
-import { AsyncIterableOption } from "./AsyncIterableOption";
-import { reduceUntilWithIndexLimited } from "./AsyncIterableReduce";
-import * as I from "./Iterable";
-import {
-  asUnit as asUnit_,
-  as as as_,
-  dual,
-  tapIO as tapIO_,
-  tapTask as tapTask_,
-  tap as tap_,
-} from "./internal";
+} from "fp-ts/lib/Functor.js";
+import { IO } from "fp-ts/lib/IO.js";
+import { IOEither } from "fp-ts/lib/IOEither.js";
+import { Monad2 } from "fp-ts/lib/Monad.js";
+import { MonadIO2 } from "fp-ts/lib/MonadIO.js";
+import { MonadThrow2 } from "fp-ts/lib/MonadThrow.js";
+import * as O from "fp-ts/lib/Option.js";
+import { Pointed2 } from "fp-ts/lib/Pointed.js";
+import { Predicate } from "fp-ts/lib/Predicate.js";
+import { Refinement } from "fp-ts/lib/Refinement.js";
+import * as T from "fp-ts/lib/Task.js";
+import * as TE from "fp-ts/lib/TaskEither.js";
+import * as TO from "fp-ts/lib/TaskOption.js";
+import { LazyArg, flow, identity, pipe } from "fp-ts/lib/function.js";
+import { MonadTask2 } from "fp-ts/lib/MonadTask.js";
+import * as AI from "./AsyncIterable.js";
+import { AsyncIterableOption } from "./AsyncIterableOption.js";
+import { collect } from "./internalReduce.js";
+import * as I from "./Iterable.js";
+import { asUnit as asUnit_, as as as_, dual, tap as tap_ } from "./internal.js";
 
 import {
   flatMap as flatMap_,
   mapBoth as mapBoth_,
   mapError as mapError_,
-  tapEither as tapEither_,
   tapError as tapError_,
-} from "./internalEither";
+} from "./internalEither.js";
+import { pullFilterMap } from "./internalPull.js";
+import { consume, fromPull } from "./internalProtocol.js";
 
 /**
  * @category model
  * @since 1.0.0
  */
-export interface AsyncIterableEither<E, A>
-  extends AsyncIterable<Either<E, A>> {}
+export interface AsyncIterableEither<E, A> extends AsyncIterable<
+  Either<E, A>
+> {}
 
 /**
  * @category type lambdas
@@ -242,6 +236,10 @@ export const fromIterable: <A, E = never>(
 ) => AsyncIterableEither<E, A> = rightIterable;
 
 /**
+ * Lifts an iterable of this library into an `AsyncIterableEither`. Convert an
+ * async iterable from outside the library with `AsyncIterable.fromAsyncIterable`
+ * first.
+ *
  * @category conversions
  * @since 1.0.0
  */
@@ -333,7 +331,6 @@ export function getOrElse<E, A>(
   onLeft: (e: E) => A,
 ): (ma: AsyncIterableEither<E, A>) => AsyncIterable<A> {
   return match(onLeft, identity);
-  // return AI.map(E.match(onLeft, identity));
 }
 
 /**
@@ -356,17 +353,15 @@ export const getOrElseW: <E, B>(
  * @since 1.0.0
  */
 export function tryCatch<E, A>(onRejected: (cause: unknown) => E) {
-  return (fa: AsyncIterable<A>): AsyncIterableEither<E, A> => ({
-    async *[Symbol.asyncIterator]() {
-      try {
-        for await (const a of fa) {
-          yield E.right(a);
-        }
-      } catch (e) {
-        yield pipe(e, onRejected, E.left);
-      }
-    },
-  });
+  return (fa: AsyncIterable<A>): AsyncIterableEither<E, A> => {
+    const pull = consume(fa);
+    return fromPull(() =>
+      pull().then(
+        (maybeA) => (O.isSome(maybeA) ? O.some(E.right(maybeA.value)) : O.none),
+        (e: unknown) => O.some(pipe(e, onRejected, E.left)),
+      ),
+    );
+  };
 }
 
 /**
@@ -511,13 +506,18 @@ export const flatMapIterable =
  */
 export const flatMapEither =
   <E1, E2, A, B>(f: (a: A) => E.Either<E2, B>) =>
-  (fa: AsyncIterableEither<E1, A>): AsyncIterableEither<E1 | E2, B> => ({
-    async *[Symbol.asyncIterator]() {
-      for await (const a of fa) {
-        yield pipe(a, E.flatMap(f));
+  (fa: AsyncIterableEither<E1, A>): AsyncIterableEither<E1 | E2, B> => {
+    const pull = consume(fa);
+    return fromPull(async () => {
+      const maybeA = await pull();
+      if (O.isNone(maybeA)) {
+        return O.none;
       }
-    },
-  });
+
+      const a = maybeA.value;
+      return O.some(pipe(a, E.flatMap(f)));
+    });
+  };
 
 /**
  * @category sequencing
@@ -525,13 +525,18 @@ export const flatMapEither =
  */
 export const flatMapOption =
   <E, A, B>(f: (a: A) => O.Option<B>, onNone: LazyArg<E>) =>
-  (fa: AsyncIterableEither<E, A>): AsyncIterableEither<E, B> => ({
-    async *[Symbol.asyncIterator]() {
-      for await (const a of fa) {
-        yield pipe(a, E.flatMapOption(f, onNone));
+  (fa: AsyncIterableEither<E, A>): AsyncIterableEither<E, B> => {
+    const pull = consume(fa);
+    return fromPull(async () => {
+      const maybeA = await pull();
+      if (O.isNone(maybeA)) {
+        return O.none;
       }
-    },
-  });
+
+      const a = maybeA.value;
+      return O.some(pipe(a, E.flatMapOption(f, onNone)));
+    });
+  };
 
 /**
  * @category sequencing
@@ -539,13 +544,18 @@ export const flatMapOption =
  */
 export const flatMapTask =
   <E, A, B>(f: (a: A) => T.Task<B>) =>
-  (fa: AsyncIterableEither<E, A>): AsyncIterableEither<E, B> => ({
-    async *[Symbol.asyncIterator]() {
-      for await (const a of fa) {
-        yield await pipe(a, TE.fromEither, TE.flatMapTask(f))();
+  (fa: AsyncIterableEither<E, A>): AsyncIterableEither<E, B> => {
+    const pull = consume(fa);
+    return fromPull(async () => {
+      const maybeA = await pull();
+      if (O.isNone(maybeA)) {
+        return O.none;
       }
-    },
-  });
+
+      const a = maybeA.value;
+      return O.some(E.isLeft(a) ? a : E.right(await f(a.right)()));
+    });
+  };
 
 /**
  * @category sequencing
@@ -553,13 +563,18 @@ export const flatMapTask =
  */
 export const flatMapTaskEither =
   <E1, E2, A, B>(f: (a: A) => TE.TaskEither<E2, B>) =>
-  (fa: AsyncIterableEither<E1, A>): AsyncIterableEither<E1 | E2, B> => ({
-    async *[Symbol.asyncIterator]() {
-      for await (const a of fa) {
-        yield await pipe(a, TE.fromEither, TE.flatMap(f))();
+  (fa: AsyncIterableEither<E1, A>): AsyncIterableEither<E1 | E2, B> => {
+    const pull = consume(fa);
+    return fromPull(async () => {
+      const maybeA = await pull();
+      if (O.isNone(maybeA)) {
+        return O.none;
       }
-    },
-  });
+
+      const a = maybeA.value;
+      return O.some(E.isLeft(a) ? a : await f(a.right)());
+    });
+  };
 
 /**
  * @category sequencing
@@ -567,18 +582,20 @@ export const flatMapTaskEither =
  */
 export const flatMapTaskOption =
   <E, A, B>(f: (a: A) => TO.TaskOption<B>, onNone: LazyArg<E>) =>
-  (fa: AsyncIterableEither<E, A>): AsyncIterableEither<E, B> => ({
-    async *[Symbol.asyncIterator]() {
-      for await (const a of fa) {
-        yield await pipe(
-          a,
-          TO.fromEither,
-          TO.flatMap(f),
-          TE.fromTaskOption(onNone),
-        )();
+  (fa: AsyncIterableEither<E, A>): AsyncIterableEither<E, B> => {
+    const pull = consume(fa);
+    return fromPull(async () => {
+      const maybeA = await pull();
+      if (O.isNone(maybeA)) {
+        return O.none;
       }
-    },
-  });
+
+      const a = maybeA.value;
+      return O.some(
+        E.isLeft(a) ? a : pipe(await f(a.right)(), E.fromOption(onNone)),
+      );
+    });
+  };
 
 /**
  * @category instances
@@ -754,8 +771,6 @@ export const fromPredicate: {
 } = fromPredicate_(FromEither);
 
 /**
-
-/**
  * @category instances
  * @since 1.0.0
  */
@@ -800,6 +815,9 @@ export const MonadTask: MonadTask2<URI> = {
 /**
  * Same as [`filter`](#filter), but passing also the index to the iterating function.
  *
+ * The index is the element's position in the stream, `Left`s included,
+ * whatever order parallel pulls finish in.
+ *
  * @category filtering
  * @since 1.0.0
  */
@@ -809,11 +827,13 @@ export const filterWithIndex: {
   ): (fa: AsyncIterableEither<E, A>) => AsyncIterableEither<E, B>;
   <E, A>(
     predicateWithIndex: PredicateWithIndex<number, A>,
-  ): <B extends A>(fb: AsyncIterableEither<E, A>) => AsyncIterableEither<E, B>;
+  ): <B extends A>(fb: AsyncIterableEither<E, B>) => AsyncIterableEither<E, B>;
   <E, A>(
     predicateWithIndex: PredicateWithIndex<number, A>,
   ): (fa: AsyncIterableEither<E, A>) => AsyncIterableEither<E, A>;
-} = <E, A>(predicateWithIndex: PredicateWithIndex<number, A>) =>
+} = <E, A>(
+  predicateWithIndex: PredicateWithIndex<number, A>,
+): ((fa: AsyncIterableEither<E, A>) => AsyncIterableEither<E, A>) =>
   AI.filterWithIndex((i, a: E.Either<E, A>) => {
     if (E.isLeft(a)) {
       return true;
@@ -840,6 +860,9 @@ export const filter: {
   filterWithIndex<E, A>((_, a) => predicate(a));
 
 /**
+ * The index is the element's position in the stream, `Left`s included,
+ * whatever order parallel pulls finish in.
+ *
  * @category filtering
  * @since 1.0.0
  */
@@ -883,6 +906,9 @@ export interface PredicateTaskEitherWithIndex<I, E, A> {
 }
 
 /**
+ * The index is the element's position in the stream, `Left`s included,
+ * whatever order parallel pulls finish in.
+ *
  * @category filtering
  * @since 1.0.0
  */
@@ -895,28 +921,17 @@ export const filterTaskEitherWithIndex: {
   ): (fa: AsyncIterableEither<E, A>) => AsyncIterableEither<E, A>;
 } =
   <E, A>(predicateWithIndex: PredicateTaskEitherWithIndex<number, E, A>) =>
-  (fa: AsyncIterableEither<E, A>) => {
-    let i = 0;
-
-    async function* next(): AsyncGenerator<E.Either<E, A>> {
-      for await (const a of fa) {
-        if (E.isLeft(a)) {
-          yield a;
-        } else {
-          const predicateEither = await predicateWithIndex(i++, a.right)();
-          if (E.isLeft(predicateEither)) {
-            yield predicateEither;
-          } else if (predicateEither.right) {
-            yield a;
-          } else {
-            yield* next();
-          }
-        }
+  (fa: AsyncIterableEither<E, A>) =>
+    pullFilterMap(fa, async (index, a): Promise<O.Option<E.Either<E, A>>> => {
+      if (E.isLeft(a)) {
+        return O.some(a);
       }
-    }
-
-    return AI.fromAsyncGenerator(next);
-  };
+      const keep = await predicateWithIndex(index, a.right)();
+      if (E.isLeft(keep)) {
+        return O.some(keep);
+      }
+      return keep.right ? O.some(a) : O.none;
+    });
 
 /**
  * @category filtering
@@ -936,38 +951,25 @@ export const filterTaskEither: {
   ): <B extends A>(fb: AsyncIterableEither<E, B>) => AsyncIterableEither<E, B>;
   <E, A>(
     predicate: PredicateTaskEither<E, A>,
-  ): (fa: AsyncIterableEither<E, A>) => AsyncIterable<A>;
+  ): (fa: AsyncIterableEither<E, A>) => AsyncIterableEither<E, A>;
 } = <E, A>(predicate: PredicateTaskEither<E, A>) =>
   filterTaskEitherWithIndex<E, A>((_, a) => predicate(a));
 
 /**
  * Same as [`filter`](#filter), but passing also the index to the iterating function.
  *
+ * The index is the element's position in the stream, `Left`s included,
+ * whatever order parallel pulls finish in.
+ *
  * @category filtering
  * @since 1.0.0
  */
 export const filterMapWithIndex =
   <E, A, B>(f: (i: number, a: A) => O.Option<B>) =>
-  (fa: AsyncIterableEither<E, A>): AsyncIterableEither<E, B> => {
-    let i = 0;
-
-    async function* next(): AsyncGenerator<E.Either<E, B>> {
-      for await (const a of fa) {
-        if (E.isLeft(a)) {
-          yield a;
-        } else {
-          const optionB = f(i++, a.right);
-          if (O.isSome(optionB)) {
-            yield E.right(optionB.value);
-          } else {
-            yield* next();
-          }
-        }
-      }
-    }
-
-    return AI.fromAsyncGenerator(next);
-  };
+  (fa: AsyncIterableEither<E, A>): AsyncIterableEither<E, B> =>
+    pullFilterMap(fa, (index, a): O.Option<E.Either<E, B>> =>
+      E.isLeft(a) ? O.some(a) : pipe(f(index, a.right), O.map(E.right)),
+    );
 
 /**
  * @category filtering
@@ -977,31 +979,18 @@ export const filterMap = <E, A, B>(f: (a: A) => O.Option<B>) =>
   filterMapWithIndex<E, A, B>((_, a) => f(a));
 
 /**
+ * The index is the element's position in the stream, `Left`s included,
+ * whatever order parallel pulls finish in.
+ *
  * @category filtering
  * @since 1.0.0
  */
 export const filterMapTaskWithIndex =
   <E, A, B>(f: (i: number, a: A) => T.Task<O.Option<B>>) =>
-  (fa: AsyncIterableEither<E, A>): AsyncIterableEither<E, B> => {
-    let i = 0;
-
-    async function* next(): AsyncGenerator<E.Either<E, B>> {
-      for await (const a of fa) {
-        if (E.isLeft(a)) {
-          yield a;
-        } else {
-          const optionB = await f(i++, a.right)();
-          if (O.isSome(optionB)) {
-            yield E.right(optionB.value);
-          } else {
-            yield* next();
-          }
-        }
-      }
-    }
-
-    return AI.fromAsyncGenerator(next);
-  };
+  (fa: AsyncIterableEither<E, A>): AsyncIterableEither<E, B> =>
+    pullFilterMap(fa, async (index, a): Promise<O.Option<E.Either<E, B>>> =>
+      E.isLeft(a) ? O.some(a) : pipe(await f(index, a.right)(), O.map(E.right)),
+    );
 
 /**
  * @category filtering
@@ -1011,34 +1000,25 @@ export const filterMapTask = <E, A, B>(f: (a: A) => T.Task<O.Option<B>>) =>
   filterMapTaskWithIndex<E, A, B>((_, a) => f(a));
 
 /**
+ * The index is the element's position in the stream, `Left`s included,
+ * whatever order parallel pulls finish in.
+ *
  * @category filtering
  * @since 1.0.0
  */
 export const filterMapTaskEitherWithIndex =
   <E, A, B>(f: (i: number, a: A) => TE.TaskEither<E, O.Option<B>>) =>
-  (fa: AsyncIterableEither<E, A>): AsyncIterableEither<E, B> => {
-    let i = 0;
-
-    async function* next(): AsyncGenerator<E.Either<E, B>> {
-      for await (const a of fa) {
-        if (E.isLeft(a)) {
-          yield a;
-        } else {
-          const eitherOptionB = await f(i++, a.right)();
-
-          if (E.isLeft(eitherOptionB)) {
-            yield eitherOptionB;
-          } else if (O.isSome(eitherOptionB.right)) {
-            yield E.right(eitherOptionB.right.value);
-          } else {
-            yield* next();
-          }
-        }
+  (fa: AsyncIterableEither<E, A>): AsyncIterableEither<E, B> =>
+    pullFilterMap(fa, async (index, a): Promise<O.Option<E.Either<E, B>>> => {
+      if (E.isLeft(a)) {
+        return O.some(a);
       }
-    }
-
-    return AI.fromAsyncGenerator(next);
-  };
+      const eitherOptionB = await f(index, a.right)();
+      if (E.isLeft(eitherOptionB)) {
+        return O.some(eitherOptionB);
+      }
+      return pipe(eitherOptionB.right, O.map(E.right));
+    });
 
 /**
  * @category filtering
@@ -1077,7 +1057,17 @@ export const tapTask: {
     self: AsyncIterableEither<E, A>,
     f: (a: A) => T.Task<_>,
   ): AsyncIterableEither<E, A>;
-} = dual(2, tapTask_(FromTask, Chain));
+} = dual(
+  2,
+  <E, A, _>(
+    self: AsyncIterableEither<E, A>,
+    f: (a: A) => T.Task<_>,
+  ): AsyncIterableEither<E, A> =>
+    pipe(
+      self,
+      flatMapTask((a: A) => () => f(a)().then(() => a)),
+    ),
+);
 
 /**
  * @category combinators
@@ -1096,7 +1086,11 @@ export const tapTaskEither: {
   <E1, A, E2, _>(
     self: AsyncIterableEither<E1, A>,
     f: (a: A) => TE.TaskEither<E2, _>,
-  ): AsyncIterableEither<E1 | E2, A> => tap(self, fromTaskEitherK(f)),
+  ): AsyncIterableEither<E1 | E2, A> =>
+    pipe(
+      self,
+      flatMapTaskEither((a: A) => () => f(a)().then(E.as(a))),
+    ),
 );
 
 /**
@@ -1111,7 +1105,20 @@ export const tapIO: {
     self: AsyncIterableEither<E, A>,
     f: (a: A) => IO<_>,
   ): AsyncIterableEither<E, A>;
-} = dual(2, tapIO_(FromIO, Chain));
+} = dual(
+  2,
+  <E, A, _>(
+    self: AsyncIterableEither<E, A>,
+    f: (a: A) => IO<_>,
+  ): AsyncIterableEither<E, A> =>
+    pipe(
+      self,
+      map((a: A) => {
+        f(a)();
+        return a;
+      }),
+    ),
+);
 
 /**
  * @category combinators
@@ -1125,7 +1132,14 @@ export const tapEither: {
     self: AsyncIterableEither<E1, A>,
     f: (a: A) => Either<E2, _>,
   ): AsyncIterableEither<E1 | E2, A>;
-} = dual(2, tapEither_(FromEither, Chain));
+} = dual(
+  2,
+  <E1, A, E2, _>(
+    self: AsyncIterableEither<E1, A>,
+    f: (a: A) => Either<E2, _>,
+  ): AsyncIterableEither<E1 | E2, A> =>
+    pipe(self, AI.map(E.flatMap((a: A) => pipe(f(a), E.as(a))))),
+);
 
 /**
  * Returns an effect that effectfully "peeks" at the failure of this effect.
@@ -1149,9 +1163,17 @@ export const tapError: {
  */
 export const tapErrorIO: <E, B>(
   onLeft: (e: E) => IO<B>,
-) => <A>(ma: AsyncIterableEither<E, A>) => AsyncIterableEither<E, A> = (
-  onLeft,
-) => tapError(fromIOK(onLeft));
+) => <A>(ma: AsyncIterableEither<E, A>) => AsyncIterableEither<E, A> =
+  (onLeft) => (ma) =>
+    pipe(
+      ma,
+      AI.map((ea) => {
+        if (E.isLeft(ea)) {
+          onLeft(ea.left)();
+        }
+        return ea;
+      }),
+    );
 
 /**
  * @category error handling
@@ -1159,9 +1181,15 @@ export const tapErrorIO: <E, B>(
  */
 export const tapErrorTask: <E, B>(
   onLeft: (e: E) => T.Task<B>,
-) => <A>(ma: AsyncIterableEither<E, A>) => AsyncIterableEither<E, A> = (
-  onLeft,
-) => tapError(fromTaskK(onLeft));
+) => <A>(ma: AsyncIterableEither<E, A>) => AsyncIterableEither<E, A> =
+  <E, B>(onLeft: (e: E) => T.Task<B>) =>
+  <A>(ma: AsyncIterableEither<E, A>): AsyncIterableEither<E, A> =>
+    pipe(
+      ma,
+      AI.flatMapTask((ea): T.Task<Either<E, A>> =>
+        E.isLeft(ea) ? () => onLeft(ea.left)().then(() => ea) : T.of(ea),
+      ),
+    );
 
 /**
  * @category error handling
@@ -1169,9 +1197,20 @@ export const tapErrorTask: <E, B>(
  */
 export const tapErrorTaskEither: <E1, E2, B>(
   onLeft: (e: E1) => TE.TaskEither<E2, B>,
-) => <A>(ma: AsyncIterableEither<E1, A>) => AsyncIterableEither<E1 | E2, A> = (
-  onLeft,
-) => tapError(fromTaskEitherK(onLeft));
+) => <A>(ma: AsyncIterableEither<E1, A>) => AsyncIterableEither<E1 | E2, A> =
+  <E1, E2, B>(onLeft: (e: E1) => TE.TaskEither<E2, B>) =>
+  <A>(ma: AsyncIterableEither<E1, A>): AsyncIterableEither<E1 | E2, A> =>
+    pipe(
+      ma,
+      AI.flatMapTask((ea): T.Task<Either<E1 | E2, A>> =>
+        E.isLeft(ea)
+          ? () =>
+              onLeft(ea.left)().then((result): Either<E1 | E2, A> =>
+                E.isLeft(result) ? result : ea,
+              )
+          : T.of(ea),
+      ),
+    );
 
 /**
  * Less strict version of [`flatten`](#flatten).
@@ -1237,39 +1276,29 @@ export {
 export const apS = apS_(Apply);
 
 /**
- * the order of the results does not corresponds to the order of async iterator elements
+ * Collects the `Right` values into an Iterable, pulling up to `limit` at a
+ * time, and stops at the first `Left`. See [`toArrayPar`](#toarraypar) for
+ * the order, and `keepOrder`.
+ *
  * @category folding
  * @since 1.0.0
  */
-export function toIterableLimited<E, A>(limit: number) {
-  return flow(
-    reduceUntilWithIndexLimited<Either<E, A>, Either<E, Array<A>>>(
-      limit,
-      E.isRight,
-      E.right(A.zero<A>()),
-      (_, b, a) => {
-        if (E.isLeft(a)) {
-          return a;
-        }
-
-        if (E.isLeft(b)) {
-          return b;
-        }
-
-        b.right.push(a.right);
-        return b;
-      },
-    ),
-    TE.map(I.fromReadonlyArray),
-  );
+export function toIterablePar<E, A>(limit: number, options?: AI.OrderOptions) {
+  return flow(toArrayPar<E, A>(limit, options), TE.map(I.fromReadonlyArray));
 }
 
 /**
+ * Same as [`toIterablePar`](#toiterablepar).
+ *
+ * @deprecated Use [`toIterablePar`](#toiterablepar). Kept as an alias, to be removed in the next major version.
  * @category folding
  * @since 1.0.0
  */
-export function toIterablePar<E, A>(limit: number) {
-  return toIterableLimited<E, A>(limit);
+export function toIterableLimited<E, A>(
+  limit: number,
+  options?: AI.OrderOptions,
+) {
+  return toIterablePar<E, A>(limit, options);
 }
 
 /**
@@ -1277,40 +1306,45 @@ export function toIterablePar<E, A>(limit: number) {
  * @since 1.0.0
  */
 export function toIterableSeq<E, A>() {
-  return toIterableLimited<E, A>(1);
+  return toIterablePar<E, A>(1);
 }
 
 /**
- * preserves the order of elements coming from async iterator and corresponding results
+ * Collects the `Right` values into an Array, pulling up to `limit` at a time,
+ * and stops at the first `Left`.
+ *
+ * By default values come as their pulls finish, and the fold stops at the
+ * first `Left` to arrive. With `{ keepOrder: true }` values come in the order
+ * their pulls started, and "first" means first in that order, so for a source
+ * read directly, or through one-to-one combinators, the result is the same as
+ * `toArraySeq`: every `Right` in source order, or the first `Left`.
+ *
  * @category folding
  * @since 1.0.0
  */
-export function toArrayLimited<E, A>(limit: number) {
-  return reduceUntilWithIndexLimited<Either<E, A>, Either<E, Array<A>>>(
-    limit,
-    E.isRight,
-    E.right(A.zero<A>()),
-    (i, b, a) => {
-      if (E.isLeft(a)) {
-        return a;
-      }
-
-      if (E.isLeft(b)) {
-        return b;
-      }
-
-      b.right[i] = a.right;
-      return b;
-    },
+export function toArrayPar<E, A>(
+  limit: number,
+  options?: AI.OrderOptions,
+): (fa: AsyncIterableEither<E, A>) => TE.TaskEither<E, Array<A>> {
+  return flow(
+    collect<Either<E, A>>(limit, E.isRight, options?.keepOrder),
+    T.map(({ values, stop }) =>
+      O.isSome(stop) && E.isLeft(stop.value)
+        ? E.left(stop.value.left)
+        : E.right(values.flatMap((a) => (E.isRight(a) ? [a.right] : []))),
+    ),
   );
 }
 
 /**
+ * Same as [`toArrayPar`](#toarraypar).
+ *
+ * @deprecated Use [`toArrayPar`](#toarraypar). Kept as an alias, to be removed in the next major version.
  * @category folding
  * @since 1.0.0
  */
-export function toArrayPar<E, A>(limit: number) {
-  return toArrayLimited<E, A>(limit);
+export function toArrayLimited<E, A>(limit: number, options?: AI.OrderOptions) {
+  return toArrayPar<E, A>(limit, options);
 }
 
 /**
@@ -1318,5 +1352,5 @@ export function toArrayPar<E, A>(limit: number) {
  * @since 1.0.0
  */
 export function toArraySeq<E, A>() {
-  return toArrayLimited<E, A>(1);
+  return toArrayPar<E, A>(1);
 }

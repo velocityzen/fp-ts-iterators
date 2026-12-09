@@ -1,14 +1,17 @@
+import * as A from "fp-ts/Array";
 import * as B from "fp-ts/boolean";
 import * as E from "fp-ts/Either";
 import * as N from "fp-ts/number";
 import * as O from "fp-ts/Option";
 import * as S from "fp-ts/string";
 import * as T from "fp-ts/Task";
-import * as A from "fp-ts/Array";
 import { Eq, contramap } from "fp-ts/Eq";
 import { identity, pipe } from "fp-ts/function";
 import { describe, expect, test } from "vitest";
 import * as AI from "../lib/AsyncIterable";
+import * as AIE from "../lib/AsyncIterableEither";
+import * as AIO from "../lib/AsyncIterableOption";
+import { getAsyncIteratorNextTask } from "../lib/AsyncIterableReduce";
 import {
   createTestAsyncIterable,
   createTestAsyncIterableWithError,
@@ -163,7 +166,11 @@ describe("AsyncIterable", () => {
       AI.ap(AI.fromIterable([1, 2, 3])),
       AI.toArraySeq(),
     )();
-    expect(values).toStrictEqual([2, 3, 4, 6, 6, 9]);
+    // functions first, like Array.ap (MM-1102)
+    expect(values).toStrictEqual([2, 4, 6, 3, 6, 9]);
+    expect(values).toStrictEqual(
+      pipe([(x: number) => x * 2, (x: number) => x * 3], A.ap([1, 2, 3])),
+    );
   });
 
   test("apTask", async () => {
@@ -172,7 +179,7 @@ describe("AsyncIterable", () => {
       AI.apTask(AI.fromIterable([1, 2, 3])),
       AI.toArraySeq(),
     )();
-    expect(values).toStrictEqual([2, 3, 4, 6, 6, 9]);
+    expect(values).toStrictEqual([2, 4, 6, 3, 6, 9]);
   });
 
   test("apFirst", async () => {
@@ -181,7 +188,8 @@ describe("AsyncIterable", () => {
       AI.apFirst(AI.fromIterable(["a", "b", "c"])),
       AI.toArraySeq(),
     )();
-    expect(values).toStrictEqual([1, 2, 1, 2, 1, 2]);
+    expect(values).toStrictEqual([1, 1, 1, 2, 2, 2]);
+    expect(values).toStrictEqual(pipe([1, 2], A.apFirst(["a", "b", "c"])));
   });
 
   test("apSecond", async () => {
@@ -190,7 +198,8 @@ describe("AsyncIterable", () => {
       AI.apSecond(AI.fromIterable(["a", "b", "c"])),
       AI.toArraySeq(),
     )();
-    expect(values).toStrictEqual(["a", "a", "b", "b", "c", "c"]);
+    expect(values).toStrictEqual(["a", "b", "c", "a", "b", "c"]);
+    expect(values).toStrictEqual(pipe([1, 2], A.apSecond(["a", "b", "c"])));
   });
 
   test("flatMap", async () => {
@@ -205,7 +214,9 @@ describe("AsyncIterable", () => {
   test("flatMap / par / more values than iterators", async () => {
     const values = await pipe(
       AI.fromIterable([1, 2, 3]),
-      AI.flatMap((i) => AI.fromIterable([i, i + 1, i + 2, i + 3])),
+      AI.flatMap((i) => AI.fromIterable([i, i + 1, i + 2, i + 3]), {
+        keepOrder: true,
+      }),
       AI.toArrayPar(2),
     )();
     expect(values).toStrictEqual([1, 2, 3, 4, 2, 3, 4, 5, 3, 4, 5, 6]);
@@ -214,7 +225,9 @@ describe("AsyncIterable", () => {
   test("flatMap / par / more iterators than values", async () => {
     const values = await pipe(
       AI.fromIterable([1, 2, 3]),
-      AI.flatMap((i) => AI.fromIterable([i, i + 1, i + 2, i + 3])),
+      AI.flatMap((i) => AI.fromIterable([i, i + 1, i + 2, i + 3]), {
+        keepOrder: true,
+      }),
       AI.toArrayPar(10),
     )();
     expect(values).toStrictEqual([1, 2, 3, 4, 2, 3, 4, 5, 3, 4, 5, 6]);
@@ -236,10 +249,12 @@ describe("AsyncIterable", () => {
   test("flatMap / par / empty item", async () => {
     const values = await pipe(
       AI.fromIterable([0, 1, 2, 3, 4]),
-      AI.flatMap((i) =>
-        i === 0 || i === 3
-          ? AI.fromIterable([])
-          : AI.fromIterable([i, i + 1, i + 2, i + 3]),
+      AI.flatMap(
+        (i) =>
+          i === 0 || i === 3
+            ? AI.fromIterable([])
+            : AI.fromIterable([i, i + 1, i + 2, i + 3]),
+        { keepOrder: true },
       ),
       AI.toArrayPar(10),
     )();
@@ -262,10 +277,12 @@ describe("AsyncIterable", () => {
   test("flatMap / par / empty last element", async () => {
     const values = await pipe(
       AI.fromIterable([0, 1, 2]),
-      AI.flatMap((i) =>
-        i === 2
-          ? AI.fromIterable([])
-          : AI.fromIterable([i, i + 1, i + 2, i + 3]),
+      AI.flatMap(
+        (i) =>
+          i === 2
+            ? AI.fromIterable([])
+            : AI.fromIterable([i, i + 1, i + 2, i + 3]),
+        { keepOrder: true },
       ),
       AI.toArrayPar(10),
     )();
@@ -291,6 +308,43 @@ describe("AsyncIterable", () => {
     )();
 
     expect(values).toStrictEqual([]);
+  });
+
+  // MM-1167: without keepOrder, parallel pulls take values as their reads
+  // finish; with it, in source order, even when later inner iterables answer
+  // first.
+  describe("flatMap / par / order", () => {
+    // inner iterable i answers after 3 - i hops, so later ones finish first
+    const laterFirst = (i: number) =>
+      AI.makeByTaskWithIndex((j) => async () => {
+        for (let hop = 0; hop < 3 - i; hop++) {
+          await new Promise((resolve) => setImmediate(resolve));
+        }
+        return j < 3 ? O.some(i * 10 + j) : O.none;
+      });
+    const inOrder = [0, 1, 2, 10, 11, 12, 20, 21, 22];
+
+    test("without keepOrder, every value, as reads finish", async () => {
+      const values = await pipe(
+        AI.fromIterable([0, 1, 2]),
+        AI.flatMap(laterFirst),
+        AI.toArrayPar(10),
+      )();
+
+      expect([...values].sort((a, b) => a - b)).toStrictEqual(inOrder);
+      // the later inner iterables did answer first
+      expect(values).not.toStrictEqual(inOrder);
+    });
+
+    test("with keepOrder, in source order", async () => {
+      const values = await pipe(
+        AI.fromIterable([0, 1, 2]),
+        AI.flatMap(laterFirst, { keepOrder: true }),
+        AI.toArrayPar(10),
+      )();
+
+      expect(values).toStrictEqual(inOrder);
+    });
   });
 
   test("flatMapIterable", async () => {
@@ -701,3 +755,404 @@ describe("AsyncIterable", () => {
     expect(ref).toStrictEqual([1, 2, 3]);
   });
 });
+
+describe("flatMap over an empty source (MM-1111)", () => {
+  test.each([
+    ["flatMap", AI.flatMap((a: number) => AI.of(a))],
+    ["flatMapIterable", AI.flatMapIterable((a: number) => [a])],
+    ["tap", AI.tap((a: number) => AI.of(a))],
+  ] as const)("%s settles with nothing", async (_, f) => {
+    const values = await pipe(
+      AI.fromIterable<number>([]),
+      f,
+      AI.toArraySeq(),
+    )();
+
+    expect(values).toStrictEqual([]);
+  });
+
+  test("flatten settles with nothing", async () => {
+    const values = await pipe(
+      AI.fromIterable<AsyncIterable<number>>([]),
+      AI.flatten,
+      AI.toArraySeq(),
+    )();
+
+    expect(values).toStrictEqual([]);
+  });
+
+  test("bind settles with nothing", async () => {
+    const values = await pipe(
+      AI.fromIterable<number>([]),
+      AI.bindTo("a"),
+      AI.bind("b", ({ a }) => AI.of(a)),
+      AI.toArraySeq(),
+    )();
+
+    expect(values).toStrictEqual([]);
+  });
+
+  test("a pull after the end settles", async () => {
+    const output = pipe(
+      AI.fromIterable([1]),
+      AI.flatMap((a: number) => AI.of(a * 10)),
+    );
+
+    expect(await AI.toArraySeq<number>()(output)()).toStrictEqual([10]);
+    expect(await AI.toArraySeq<number>()(output)()).toStrictEqual([]);
+  });
+});
+
+describe("flatMap under concurrent pulls (MM-1113)", () => {
+  test("pulls started together all settle at the end of the output", async () => {
+    const next = pipe(
+      AI.fromIterable([1, 2]),
+      AI.flatMap((a: number) => AI.fromIterable([a * 10])),
+      getAsyncIteratorNextTask,
+    );
+
+    const pulls = await Promise.all([next(), next(), next(), next()]);
+
+    expect(
+      pulls
+        .filter(O.isSome)
+        .map((o) => o.value)
+        .sort(),
+    ).toStrictEqual([10, 20]);
+    expect(pulls.filter(O.isNone)).toHaveLength(2);
+  });
+
+  test("an error in an inner iterable rejects a pull", async () => {
+    const test = pipe(
+      AI.fromIterable([1]),
+      AI.flatMap(() => createTestAsyncIterableWithError()),
+      AI.toArraySeq(),
+    );
+
+    await expect(test).rejects.toThrow(
+      "This should never have happened. Use AsyncIterableEither or AsyncIterableOption tryCatch function to handle errors",
+    );
+  });
+});
+
+describe("ap without shared state (MM-1102, MM-1112)", () => {
+  test("no functions gives nothing, without reading the values", async () => {
+    let reads = 0;
+    const values = pipe(
+      AI.fromIterable([1, 2]),
+      AI.tap(() => {
+        reads++;
+        return AI.of(undefined);
+      }),
+    );
+
+    const out = await pipe(
+      AI.fromIterable<(n: number) => number>([]),
+      AI.ap(values),
+      AI.toArraySeq(),
+    )();
+
+    expect(out).toStrictEqual([]);
+    expect(reads).toBe(0);
+  });
+
+  test("concurrent pulls apply every function to every value", async () => {
+    const out = await pipe(
+      AI.fromIterable([(x: number) => x * 2, (x: number) => x * 3]),
+      AI.ap(AI.fromIterable([1, 2, 3])),
+      AI.toArrayPar(4),
+    )();
+
+    expect(out.sort((a, b) => a - b)).toStrictEqual([2, 3, 4, 6, 6, 9]);
+  });
+
+  test("concurrent pulls with no values give nothing", async () => {
+    const out = await pipe(
+      AI.fromIterable([(x: number) => x * 10]),
+      AI.ap(AI.fromIterable<number>([])),
+      AI.toArrayPar(2),
+    )();
+
+    expect(out).toStrictEqual([]);
+  });
+});
+
+describe("toArrayPar keeps source order when asked (MM-1098, MM-1177)", () => {
+  test("by default, values come as their pulls finish", async () => {
+    const values = await pipe(
+      AI.fromIterable([1, 2, 3]),
+      AI.flatMapTask((a) => T.delay(60 - a * 20)(T.of(a))),
+      AI.toArrayPar(3),
+    )();
+
+    expect(values).toStrictEqual([3, 2, 1]);
+  });
+
+  test("when later tasks finish first", async () => {
+    const values = await pipe(
+      AI.fromIterable([1, 2, 3]),
+      AI.flatMapTask((a) => T.delay(60 - a * 20)(T.of(a))),
+      AI.toArrayPar(3, { keepOrder: true }),
+    )();
+
+    expect(values).toStrictEqual([1, 2, 3]);
+  });
+});
+
+describe("uniqBy (MM-1108)", () => {
+  test("handles a long run of duplicates", async () => {
+    const xs = Array.from({ length: 100_000 }, (_, i) => (i === 0 ? 1 : 7));
+
+    const values = await pipe(
+      AI.fromIterable(xs),
+      AI.uniqBy((x) => x),
+      AI.toArraySeq(),
+    )();
+
+    expect(values).toStrictEqual([1, 7]);
+  });
+});
+
+describe("flatMapIterable (MM-1122)", () => {
+  const range = (n: number) => Array.from({ length: n }, (_, i) => i);
+  const outcome = (o: Promise<O.Option<number>>) =>
+    o.then(
+      (b) => (O.isSome(b) ? b.value : "none"),
+      (error: unknown) => (error as Error).message,
+    );
+  const boomOnOne = (n: number) => {
+    if (n === 1) {
+      throw new Error("boom");
+    }
+    return [n];
+  };
+
+  test("handles an inner iterable too large to spread", async () => {
+    const values = await pipe(
+      AI.fromIterable([0]),
+      AI.flatMapIterable(() => range(500_000)),
+      AI.toArraySeq(),
+    )();
+
+    expect(values).toHaveLength(500_000);
+  });
+
+  test("reads inner iterables lazily", async () => {
+    function* naturals() {
+      for (let i = 0; ; i++) {
+        yield i;
+      }
+    }
+    const next = getAsyncIteratorNextTask(
+      pipe(
+        AI.fromIterable([0]),
+        AI.flatMapIterable(() => naturals()),
+      ),
+    );
+
+    expect([await next(), await next(), await next()]).toStrictEqual([
+      O.some(0),
+      O.some(1),
+      O.some(2),
+    ]);
+  });
+
+  test("goes on after an error, pull by pull", async () => {
+    const next = getAsyncIteratorNextTask(
+      pipe(AI.fromIterable([1, 2, 3]), AI.flatMapIterable(boomOnOne)),
+    );
+    const out = [];
+    for (let i = 0; i < 4; i++) {
+      out.push(await outcome(next()));
+    }
+
+    expect(out).toStrictEqual(["boom", 2, 3, "none"]);
+  });
+
+  test("goes on after an error under concurrent pulls", async () => {
+    const next = getAsyncIteratorNextTask(
+      pipe(AI.fromIterable([1, 2, 3]), AI.flatMapIterable(boomOnOne)),
+    );
+
+    const out = await Promise.all(range(4).map(() => outcome(next())));
+
+    expect(out).toStrictEqual(["boom", 2, 3, "none"]);
+  });
+
+  test("rejects one pull when an inner iterable throws", async () => {
+    function* twoThenThrow() {
+      yield 1;
+      yield 2;
+      throw new Error("inner");
+    }
+    const next = getAsyncIteratorNextTask(
+      pipe(
+        AI.fromIterable([0, 1]),
+        AI.flatMapIterable((n) => (n === 0 ? twoThenThrow() : [10])),
+      ),
+    );
+    const out = [];
+    for (let i = 0; i < 5; i++) {
+      out.push(await outcome(next()));
+    }
+
+    expect(out).toStrictEqual([1, 2, "inner", 10, "none"]);
+  });
+});
+
+describe("unfoldTask (MM-1125)", () => {
+  const countTo = (n: number) =>
+    AI.unfoldTask(0, (i: number) =>
+      T.of(i < n ? O.some([i, i + 1] as const) : O.none),
+    );
+
+  test("gives each element once under parallel pulls", async () => {
+    expect(await pipe(countTo(5), AI.toArrayPar(3))()).toStrictEqual([
+      0, 1, 2, 3, 4,
+    ]);
+  });
+
+  test("runs each step once, in order", async () => {
+    const seeds: Array<number> = [];
+    const next = getAsyncIteratorNextTask(
+      AI.unfoldTask(0, (i: number) => {
+        seeds.push(i);
+        return T.of(i < 2 ? O.some([i, i + 1] as const) : O.none);
+      }),
+    );
+
+    const out = await Promise.all([next(), next(), next(), next()]);
+
+    expect(out).toStrictEqual([O.some(0), O.some(1), O.none, O.none]);
+    expect(seeds).toStrictEqual([0, 1, 2]);
+  });
+
+  test("ends after a step rejects", async () => {
+    const next = getAsyncIteratorNextTask(
+      AI.unfoldTask(0, (i: number) =>
+        i === 1
+          ? () => Promise.reject(new Error("step 1"))
+          : T.of(O.some([i, i + 1] as const)),
+      ),
+    );
+
+    expect(await next()).toStrictEqual(O.some(0));
+    await expect(next()).rejects.toThrow("step 1");
+    expect(await next()).toStrictEqual(O.none);
+  });
+});
+
+describe("*WithIndex under parallel pulls (MM-1124)", () => {
+  // a pull-protocol source whose elements take different times to arrive
+  const delayed = (items: Array<number>, delays: Array<number>) => {
+    let cursor = 0;
+    return {
+      async *[Symbol.asyncIterator]() {
+        const i = cursor++;
+        if (i < items.length) {
+          await new Promise((resolve) => setTimeout(resolve, delays[i]));
+          yield items[i];
+        }
+      },
+    };
+  };
+
+  test("mapWithIndex passes the position in the source", async () => {
+    const values = await pipe(
+      delayed([10, 20, 30], [20, 0, 5]),
+      AI.mapWithIndex((i, a: number) => [i, a]),
+      AI.toArrayPar(3, { keepOrder: true }),
+    )();
+
+    expect(values).toStrictEqual([
+      [0, 10],
+      [1, 20],
+      [2, 30],
+    ]);
+  });
+
+  test("filterWithIndex keeps the elements at the right positions", async () => {
+    const values = await pipe(
+      delayed([10, 20, 30, 40], [20, 0, 5, 0]),
+      AI.filterWithIndex((i) => i % 2 === 0),
+      AI.toArrayPar(4),
+    )();
+
+    expect([...values].sort()).toStrictEqual([10, 30]);
+  });
+});
+
+describe("tap variants keep the source order (MM-1126)", () => {
+  const delayed = (items: Array<number>, delays: Array<number>) => {
+    let cursor = 0;
+    return {
+      async *[Symbol.asyncIterator]() {
+        const i = cursor++;
+        if (i < items.length) {
+          await new Promise((resolve) => setTimeout(resolve, delays[i]));
+          yield items[i];
+        }
+      },
+    };
+  };
+
+  test("tapTask under toArrayPar", async () => {
+    const seen: Array<number> = [];
+    const values = await pipe(
+      delayed([1, 2, 3], [20, 0, 5]),
+      AI.tapTask((n: number) => T.fromIO(() => seen.push(n))),
+      AI.toArrayPar(3, { keepOrder: true }),
+    )();
+
+    expect(values).toStrictEqual([1, 2, 3]);
+    expect([...seen].sort()).toStrictEqual([1, 2, 3]);
+  });
+
+  test("tapIO under toArrayPar", async () => {
+    const seen: Array<number> = [];
+    const values = await pipe(
+      delayed([1, 2, 3], [20, 0, 5]),
+      AI.tapIO((n: number) => () => seen.push(n)),
+      AI.toArrayPar(3, { keepOrder: true }),
+    )();
+
+    expect(values).toStrictEqual([1, 2, 3]);
+    expect([...seen].sort()).toStrictEqual([1, 2, 3]);
+  });
+});
+
+/* eslint-disable @typescript-eslint/no-deprecated -- testing the deprecated aliases */
+describe("the deprecated *Limited folds are aliases of *Par (MM-1107)", () => {
+  const source = () => AI.fromIterable([1, 2, 3]);
+  const either = () =>
+    AI.fromIterable([E.right(1), E.left("stop"), E.right(3)]);
+  const option = () => AI.fromIterable([O.some(1), O.some(2), O.none]);
+
+  test("AsyncIterable", async () => {
+    expect(await AI.toArrayLimited(2)(source())()).toStrictEqual(
+      await AI.toArrayPar(2)(source())(),
+    );
+    expect([...(await AI.toIterableLimited(2)(source())())]).toStrictEqual([
+      ...(await AI.toIterablePar(2)(source())()),
+    ]);
+  });
+
+  test("AsyncIterableEither", async () => {
+    expect(await AIE.toArrayLimited(2)(either())()).toStrictEqual(
+      await AIE.toArrayPar(2)(either())(),
+    );
+    expect(await AIE.toIterableLimited(2)(either())()).toStrictEqual(
+      await AIE.toIterablePar(2)(either())(),
+    );
+  });
+
+  test("AsyncIterableOption", async () => {
+    expect(await AIO.toArrayLimited(2)(option())()).toStrictEqual(
+      await AIO.toArrayPar(2)(option())(),
+    );
+    expect([...(await AIO.toIterableLimited(2)(option())())]).toStrictEqual([
+      ...(await AIO.toIterablePar(2)(option())()),
+    ]);
+  });
+});
+/* eslint-enable @typescript-eslint/no-deprecated */

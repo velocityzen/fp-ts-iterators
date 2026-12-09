@@ -5,41 +5,39 @@
  *
  * @since 1.0.0
  */
-import { Applicative1 } from "fp-ts/lib/Applicative";
+import { Applicative1 } from "fp-ts/lib/Applicative.js";
 import {
   Apply1,
   apFirst as apFirst_,
   apS as apS_,
   apSecond as apSecond_,
-} from "fp-ts/lib/Apply";
-import * as A from "fp-ts/lib/Array";
-import * as chainable from "fp-ts/lib/Chain";
-import { Either } from "fp-ts/lib/Either";
-import { Eq } from "fp-ts/lib/Eq";
+} from "fp-ts/lib/Apply.js";
+import * as chainable from "fp-ts/lib/Chain.js";
+import { Either } from "fp-ts/lib/Either.js";
+import { Eq } from "fp-ts/lib/Eq.js";
 import {
   PredicateWithIndex,
   RefinementWithIndex,
-} from "fp-ts/lib/FilterableWithIndex";
-import { FromIO1 } from "fp-ts/lib/FromIO";
-import { FromTask1 } from "fp-ts/lib/FromTask";
+} from "fp-ts/lib/FilterableWithIndex.js";
+import { FromIO1 } from "fp-ts/lib/FromIO.js";
+import { FromTask1 } from "fp-ts/lib/FromTask.js";
 import {
   Functor1,
   bindTo as bindTo_,
   flap as flap_,
   let as let_,
-} from "fp-ts/lib/Functor";
-import { FunctorWithIndex1 } from "fp-ts/lib/FunctorWithIndex";
-import { IO } from "fp-ts/lib/IO";
-import { Monad1 } from "fp-ts/lib/Monad";
-import { MonadIO1 } from "fp-ts/lib/MonadIO";
-import { Monoid } from "fp-ts/lib/Monoid";
-import * as O from "fp-ts/lib/Option";
-import { Pointed1 } from "fp-ts/lib/Pointed";
-import { Predicate } from "fp-ts/lib/Predicate";
-import { Refinement } from "fp-ts/lib/Refinement";
-import * as T from "fp-ts/lib/Task";
-import * as TO from "fp-ts/lib/TaskOption";
-import { Unfoldable1 } from "fp-ts/lib/Unfoldable";
+} from "fp-ts/lib/Functor.js";
+import { FunctorWithIndex1 } from "fp-ts/lib/FunctorWithIndex.js";
+import { IO } from "fp-ts/lib/IO.js";
+import { Monad1 } from "fp-ts/lib/Monad.js";
+import { MonadIO1 } from "fp-ts/lib/MonadIO.js";
+import { Monoid } from "fp-ts/lib/Monoid.js";
+import * as O from "fp-ts/lib/Option.js";
+import { Pointed1 } from "fp-ts/lib/Pointed.js";
+import { Predicate } from "fp-ts/lib/Predicate.js";
+import { Refinement } from "fp-ts/lib/Refinement.js";
+import * as T from "fp-ts/lib/Task.js";
+import { Unfoldable1 } from "fp-ts/lib/Unfoldable.js";
 import {
   LazyArg,
   constTrue,
@@ -47,21 +45,18 @@ import {
   flow,
   identity,
   pipe,
-} from "fp-ts/lib/function";
-import * as AG from "./AsyncGenerator";
+} from "fp-ts/lib/function.js";
+import * as G from "./Generator.js";
 import {
   getAsyncIteratorNextTask,
-  reduceUntilWithIndexLimited,
-} from "./AsyncIterableReduce";
-import * as I from "./Iterable";
-import {
-  asUnit as asUnit_,
-  as as as_,
-  dual,
-  tapIO as tapIO_,
-  tapTask as tapTask_,
-  tap as tap_,
-} from "./internal";
+  collect,
+  reduceInOrderLimited,
+  reduceUntilWithIndexLimitedLazy,
+} from "./internalReduce.js";
+import * as I from "./Iterable.js";
+import { consume, fromPull, restartable } from "./internalProtocol.js";
+import { fromAsyncIterator, pullFilterMap } from "./internalPull.js";
+import { asUnit as asUnit_, as as as_, dual, tap as tap_ } from "./internal.js";
 
 /**
  * @category type lambdas
@@ -93,15 +88,7 @@ export const makeByWithIndex = <A>(
   f: (i: number) => O.Option<A>,
 ): AsyncIterable<A> => {
   let i = 0;
-
-  return {
-    async *[Symbol.asyncIterator]() {
-      const el = f(i++);
-      if (O.isSome(el)) {
-        yield el.value;
-      }
-    },
-  };
+  return fromPull(async () => f(i++));
 };
 
 /**
@@ -123,15 +110,7 @@ export const makeByTaskWithIndex = <A>(
   f: (i: number) => T.Task<O.Option<A>>,
 ): AsyncIterable<A> => {
   let i = 0;
-
-  return {
-    async *[Symbol.asyncIterator]() {
-      const optionA = await f(i++)();
-      if (O.isSome(optionA)) {
-        yield optionA.value;
-      }
-    },
-  };
+  return fromPull(async () => await f(i++)());
 };
 
 /**
@@ -150,20 +129,23 @@ export const unfold = <A, B>(
   f: (b: B) => O.Option<readonly [A, B]>,
 ): AsyncIterable<A> => {
   let bb: B = b;
+  return fromPull(async () => {
+    const mt = f(bb);
+    if (O.isNone(mt)) {
+      return O.none;
+    }
 
-  return {
-    async *[Symbol.asyncIterator]() {
-      const mt = f(bb);
-      if (O.isSome(mt)) {
-        const [a, b] = mt.value;
-        bb = b;
-        yield a;
-      }
-    },
-  };
+    const [a, next] = mt.value;
+    bb = next;
+    return O.some(a);
+  });
 };
 
 /**
+ * Builds an `AsyncIterable` by running `f` on a seed until it returns `None`.
+ * Steps run one at a time, in pull order, even when pulls start in parallel,
+ * and the unfold ends after a step rejects.
+ *
  * @category constructors
  * @since 1.0.0
  */
@@ -171,47 +153,112 @@ export const unfoldTask = <A, B>(
   b: B,
   f: (b: B) => T.Task<O.Option<readonly [A, B]>>,
 ): AsyncIterable<A> => {
-  let bb: B = b;
+  // The seed for the next step, or None once the unfold has ended. Every pull
+  // chains its step on this, so steps run one at a time in pull order even
+  // when pulls start in parallel (MM-1125).
+  let seed: Promise<O.Option<B>> = Promise.resolve(O.some(b));
 
-  return {
-    async *[Symbol.asyncIterator]() {
-      const mt = await f(bb)();
-      if (O.isSome(mt)) {
-        const [a, b] = mt.value;
-        bb = b;
-        yield a;
-      }
-    },
-  };
+  return fromPull(() => {
+    const step = seed.then((maybeB): Promise<O.Option<readonly [A, B]>> =>
+      O.isSome(maybeB) ? f(maybeB.value)() : Promise.resolve(O.none),
+    );
+    seed = step.then(
+      O.map(([, next]) => next),
+      () => O.none,
+    );
+    return step.then(O.map(([a]) => a));
+  });
 };
 
 /**
+ * Every consumer built from it (a combinator or a fold) gets its own copy,
+ * so one such source can start any number of pipelines.
+ *
  * @category conversions
  * @since 1.0.0
  */
 export const fromIterable: <A>(fa: Iterable<A>) => AsyncIterable<A> = (fa) =>
-  pipe(fa, AG.fromIterable, fromAsyncGenerator);
+  restartable(() => {
+    const iterator = G.fromIterable(fa);
+    return fromPull(async () => {
+      const next = iterator.next();
+      return next.done === true ? O.none : O.some(next.value);
+    });
+  });
 
 /**
+ * Converts a standard async iterable, such as an async generator, a Node
+ * stream or another library's iterable, into one this library can pull.
+ *
+ * The library's own iterables yield one element per `[Symbol.asyncIterator]()`
+ * call, so they can be pulled in parallel. A standard one is read through a
+ * single iterator instead: its `next()` calls are queued, and it is never
+ * closed with `return()`, so stopping early leaves it open. The result can be
+ * pulled in parallel and is single-use, like the source.
+ *
+ * Use it for every async iterable that comes from outside the library.
+ *
+ * @category conversions
+ * @since 0.7.0
+ */
+export function fromAsyncIterable<A>(fa: AsyncIterable<A>): AsyncIterable<A> {
+  return fromAsyncIterator(() => fa[Symbol.asyncIterator]());
+}
+
+/**
+ * Converts an async generator function into an iterable this library can
+ * pull. Every consumer built from it (a combinator or a fold) calls `fa` once
+ * and reads that generator to the end, as `fromAsyncIterable` does.
+ *
  * @category conversions
  * @since 1.0.0
  */
 export function fromAsyncGenerator<A>(
   fa: LazyArg<AsyncGenerator<A>>,
 ): AsyncIterable<A> {
-  return {
-    async *[Symbol.asyncIterator]() {
-      yield* fa();
-    },
-  };
+  return restartable(() => fromAsyncIterator(fa));
 }
 
 /**
+ * Converts an iterable of this library into a standard async generator, for
+ * `for await` and other code outside the library. It pulls one element at a
+ * time, in order, and finishes when the source ends.
+ *
+ * @category conversions
+ * @since 0.7.0
+ */
+export async function* toAsyncGenerator<A>(
+  fa: AsyncIterable<A>,
+): AsyncGenerator<A> {
+  const next = getAsyncIteratorNextTask(fa);
+
+  for (;;) {
+    const a = await next();
+    if (O.isNone(a)) {
+      return;
+    }
+    yield a.value;
+  }
+}
+
+/**
+ * Every consumer built from it (a combinator or a fold) gets its own copy,
+ * so one such source can start any number of pipelines.
+ *
  * @category conversions
  * @since 1.0.0
  */
-export const fromLazyArg: <A>(fa: LazyArg<A>) => AsyncIterable<A> =
-  AG.fromLazyArg;
+export const fromLazyArg: <A>(fa: LazyArg<A>) => AsyncIterable<A> = (fa) =>
+  restartable(() => {
+    let isDone = false;
+    return fromPull(async () => {
+      if (isDone) {
+        return O.none;
+      }
+      isDone = true;
+      return O.some(fa());
+    });
+  });
 
 /**
  * @category conversions
@@ -220,12 +267,28 @@ export const fromLazyArg: <A>(fa: LazyArg<A>) => AsyncIterable<A> =
 export const fromIO: <A>(fa: IO<A>) => AsyncIterable<A> = fromLazyArg;
 
 /**
+ * Every consumer built from it (a combinator or a fold) gets its own copy,
+ * so one such source can start any number of pipelines.
+ *
  * @category conversions
  * @since 1.0.0
  */
-export const fromTask: <A>(fa: T.Task<A>) => AsyncIterable<A> = AG.fromTask;
+export const fromTask: <A>(fa: T.Task<A>) => AsyncIterable<A> = (fa) =>
+  restartable(() => {
+    let isDone = false;
+    return fromPull(async () => {
+      if (isDone) {
+        return O.none;
+      }
+      isDone = true;
+      return O.some(await fa());
+    });
+  });
 
 /**
+ * Every consumer built from it (a combinator or a fold) gets its own copy,
+ * so one such source can start any number of pipelines.
+ *
  * @category constructors
  * @since 1.0.0
  */
@@ -244,14 +307,15 @@ export const Pointed: Pointed1<URI> = { URI, of };
 export const mapWithIndex =
   <A, B>(f: (index: number, a: A) => B) =>
   (fa: AsyncIterable<A>): AsyncIterable<B> => {
+    const pull = consume(fa);
     let i = 0;
-    return {
-      async *[Symbol.asyncIterator]() {
-        for await (const a of fa) {
-          yield f(i++, a);
-        }
-      },
-    };
+    return fromPull(() => {
+      // the element's position in the source: this read starts now
+      const index = i++;
+      return pull().then((maybeA) =>
+        O.isSome(maybeA) ? O.some(f(index, maybeA.value)) : O.none,
+      );
+    });
   };
 
 /**
@@ -304,81 +368,56 @@ export const asUnit: <_>(self: AsyncIterable<_>) => AsyncIterable<void> =
  */
 export const flap = flap_(Functor);
 
+// One value per iterator, like every iterable in this library: `f` applied
+// to each of `values`, in order. Each pull claims its index before it waits,
+// so concurrent pulls never share one.
+function applyToEach<A, B>(
+  values: LazyArg<Promise<ReadonlyArray<A>>>,
+  f: (a: A) => B,
+): AsyncIterable<B> {
+  let index = 0;
+  return fromPull(async () => {
+    const i = index++;
+    const as = await values();
+    return i < as.length ? O.some(f(as[i])) : O.none;
+  });
+}
+
 /**
+ * Applies every function to every value, functions first, like `Array.ap`:
+ * the same as `flatMap((f) => map(f)(fa))`. `fa` is read to the end once,
+ * when the first function arrives, because every function needs all of its
+ * values. Nothing is read from `fa` when there are no functions.
+ *
  * @category apply
  * @since 1.0.0
  */
 export const ap =
   <A>(fa: AsyncIterable<A>) =>
   <B>(fab: AsyncIterable<(a: A) => B>): AsyncIterable<B> => {
-    const fabTask = pipe(fab, toArraySeq());
+    let values: Promise<ReadonlyArray<A>> | undefined;
+    const getValues = () => (values ??= toArraySeq<A>()(fa)());
 
-    let fabPromise: undefined | ReturnType<typeof fabTask>;
-    let fabs: undefined | Array<(a: A) => B>;
-    let i = 0;
-    let a: A;
-    let justStarted = true;
-
-    return {
-      async *[Symbol.asyncIterator]() {
-        if (!fabPromise) {
-          fabPromise = fabTask();
-        }
-
-        if (!fabs) {
-          fabs = await fabPromise;
-        }
-
-        if (i === fabs.length || justStarted) {
-          i = 0;
-          justStarted = false;
-          for await (a of fa) {
-            yield fabs[i++](a);
-          }
-        } else {
-          yield fabs[i++](a);
-        }
-      },
-    };
+    return pipe(
+      fab,
+      flatMap((f) => applyToEach(getValues, f)),
+    );
   };
 
 /**
+ * Like `ap`, for functions that return a `Task`.
+ *
  * @category apply
  * @since 1.0.0
  */
 export const apTask =
   <A>(fa: AsyncIterable<A>) =>
-  <B>(fab: AsyncIterable<(a: A) => T.Task<B>>): AsyncIterable<B> => {
-    const fabTask = pipe(fab, toArraySeq());
-
-    let fabPromise: undefined | ReturnType<typeof fabTask>;
-    let fabs: undefined | Array<(a: A) => T.Task<B>>;
-    let i = 0;
-    let a: A;
-    let justStarted = true;
-
-    return {
-      async *[Symbol.asyncIterator]() {
-        if (!fabPromise) {
-          fabPromise = fabTask();
-        }
-
-        if (!fabs) {
-          fabs = await fabPromise;
-        }
-
-        if (i === fabs.length || justStarted) {
-          justStarted = false;
-          i = 0;
-          for await (a of fa) {
-            yield await fabs[i++](a)();
-          }
-        } else {
-          yield await fabs[i++](a)();
-        }
-      },
-    };
-  };
+  <B>(fab: AsyncIterable<(a: A) => T.Task<B>>): AsyncIterable<B> =>
+    pipe(
+      fab,
+      ap(fa),
+      flatMapTask((task) => task),
+    );
 
 /**
  * @category instances
@@ -411,198 +450,507 @@ export const Applicative: Applicative1<URI> = {
 };
 
 /**
+ * Options for combinators and folds that can keep source order under
+ * parallel pulls, at some cost.
+ *
+ * - keepOrder: hand out values in source order. Off by default: values come
+ *   as their reads finish.
+ *
+ * @category model
+ * @since 0.7.0
+ */
+export interface OrderOptions {
+  readonly keepOrder?: boolean;
+}
+
+/**
+ * Reads the inner iterable `f` returns for each element.
+ *
+ * With one pull at a time the values come in source order: each inner
+ * iterable's values in order, then the next one's. Under parallel pulls they
+ * come as their reads finish, so values from neighbouring inner iterables can
+ * come interleaved. With `{ keepOrder: true }` they come in source order
+ * whatever the parallel limit: later inner iterables are read ahead and their
+ * values held until they are due, at most one for every waiting pull. That
+ * costs little with a few parallel pulls and up to about half again with
+ * dozens.
+ *
+ * An inner iterable gets one read at a time at first and one more for every
+ * value it brings, so whatever the limit it is read at most about twice its
+ * length times. An error from the source, from `f` or from an inner iterable
+ * rejects one pull, and the stream goes on.
+ *
  * @category sequencing
  * @since 1.0.0
  */
 export const flatMap =
-  <A, B>(f: (a: A) => AsyncIterable<B>) =>
-  (fa: AsyncIterable<A>): AsyncIterable<B> => {
-    const buffer: B[] = [];
-    const toBufferQueue: T.Task<O.Option<B>>[] = [];
-    const fromBufferQueue: ((b: O.Option<B>) => void)[] = [];
+  <A, B>(f: (a: A) => AsyncIterable<B>, options?: OrderOptions) =>
+  (fa: AsyncIterable<A>): AsyncIterable<B> =>
+    options?.keepOrder === true ? flatMapInOrder(f, fa) : flatMapAsRead(f, fa);
 
-    const nextAIFB = pipe(fa, getAsyncIteratorNextTask, TO.map(f));
-    let isNextAIFBDone = false;
-    let waitingForValues = 0; // fight against race conditions
+// flatMap, handing out values as their reads finish
+function flatMapAsRead<A, B>(
+  f: (a: A) => AsyncIterable<B>,
+  fa: AsyncIterable<A>,
+): AsyncIterable<B> {
+  const nextOuter = getAsyncIteratorNextTask(fa);
+  // inner iterables not yet seen to end, oldest first. Pulls past an inner's
+  // end come back empty, so `allowed` starts at one read in flight and grows
+  // by one for every value it brings: its reads double while it has values,
+  // and when it ends at most about its length are wasted, not one for every
+  // waiting pull (MM-1167).
+  const inners: {
+    pull: T.Task<O.Option<B>>;
+    reading: number;
+    allowed: number;
+  }[] = [];
+  // values read before any pull asked for them
+  const buffer: B[] = [];
+  // errors no pull has been told about yet
+  const errors: unknown[] = [];
+  // pulls waiting for a value, oldest first
+  const waiting: {
+    resolve: (b: O.Option<B>) => void;
+    reject: (error: unknown) => void;
+  }[] = [];
+  let isOuterDone = false;
+  // reads in flight, on the source and on inner iterables
+  let reading = 0;
 
-    async function toBuffer() {
-      if (!isNextAIFBDone && toBufferQueue.length === 0) {
-        waitingForValues++;
-        const maybeAIB = await nextAIFB();
-        waitingForValues--;
-
-        if (O.isSome(maybeAIB)) {
-          const nextAIB = getAsyncIteratorNextTask(maybeAIB.value);
-          toBufferQueue.push(nextAIB);
+  function readOuter() {
+    reading++;
+    nextOuter().then(
+      (maybeA) => {
+        reading--;
+        if (O.isNone(maybeA)) {
+          isOuterDone = true;
         } else {
-          isNextAIFBDone = true;
+          try {
+            inners.push({
+              pull: getAsyncIteratorNextTask(f(maybeA.value)),
+              reading: 0,
+              allowed: 1,
+            });
+          } catch (error) {
+            errors.push(error);
+          }
         }
-      }
+        settle();
+      },
+      (error: unknown) => {
+        reading--;
+        errors.push(error);
+        settle();
+      },
+    );
+  }
 
-      if (toBufferQueue.length === 0) {
-        return;
-      }
-
-      const nextAIB = toBufferQueue[0];
-      waitingForValues++;
-      const maybeB = await nextAIB();
-      waitingForValues--;
-
-      if (O.isSome(maybeB)) {
-        buffer.push(maybeB.value);
-      } else {
-        const i = toBufferQueue.findIndex((aib) => aib === nextAIB);
-        if (i !== -1) {
-          toBufferQueue.splice(i, 1);
+  function readInner(inner: (typeof inners)[number]) {
+    reading++;
+    inner.reading++;
+    inner.pull().then(
+      (maybeB) => {
+        reading--;
+        inner.reading--;
+        if (O.isSome(maybeB)) {
+          inner.allowed++;
+          buffer.push(maybeB.value);
+        } else {
+          // reads still in flight on it may bring values, or end too
+          const i = inners.indexOf(inner);
+          if (i !== -1) {
+            inners.splice(i, 1);
+          }
         }
+        settle();
+      },
+      (error: unknown) => {
+        reading--;
+        inner.reading--;
+        errors.push(error);
+        settle();
+      },
+    );
+  }
 
-        if (
-          !isNextAIFBDone ||
-          (buffer.length === 0 && toBufferQueue.length > 0)
-        ) {
-          await toBuffer();
-        }
-      }
-
-      dispatchFromBuffer();
+  // Answers waiting pulls with errors and buffered values, keeps one read in
+  // flight for every pull still waiting (on the oldest inner iterable with
+  // room, or else on the source), and answers the rest with None once there
+  // is nothing left to read. Runs after every pull and every read, so a
+  // waiting pull never depends on a later pull to settle.
+  function settle() {
+    while (waiting.length > 0 && errors.length > 0) {
+      waiting.shift()?.reject(errors.shift());
     }
 
-    function dispatchFromBuffer() {
-      if (buffer.length > 0) {
-        const fromTasks = fromBufferQueue.splice(0, buffer.length);
-        const values = buffer.splice(0, fromTasks.length);
+    while (waiting.length > 0 && buffer.length > 0) {
+      waiting.shift()?.resolve(O.some(buffer.shift() as B));
+    }
 
-        pipe(
-          fromTasks,
-          A.zip(values),
-          A.map(([task, value]) => {
-            task(O.some(value));
-          }),
-        );
+    let i = 0;
+    while (reading < waiting.length) {
+      while (i < inners.length && inners[i].reading >= inners[i].allowed) {
+        i++;
       }
 
-      if (
-        waitingForValues > 0 ||
-        toBufferQueue.length > 0 ||
-        buffer.length > 0
-      ) {
-        return;
+      if (i < inners.length) {
+        readInner(inners[i]);
+      } else if (!isOuterDone) {
+        readOuter();
+      } else {
+        break;
       }
+    }
 
-      const hopeless = fromBufferQueue.splice(0);
-      hopeless.forEach((task) => {
-        task(O.none);
+    if (reading === 0 && isOuterDone && inners.length === 0) {
+      waiting.splice(0).forEach((pull) => {
+        pull.resolve(O.none);
       });
     }
+  }
 
-    function addToFromBufferQueue() {
-      return new Promise<O.Option<B>>((resolve) =>
-        fromBufferQueue.push(resolve),
-      );
+  function next(): Promise<O.Option<B>> {
+    return new Promise((resolve, reject) => {
+      waiting.push({ resolve, reject });
+      settle();
+    });
+  }
+
+  return fromPull(next);
+}
+
+// What one read of an inner iterable brought: a value, its end, or an error.
+type InnerRead<B> =
+  O.Option<B> | { readonly _tag: "Failed"; readonly error: unknown };
+
+interface Inner<B> {
+  readonly _tag: "Inner";
+  readonly pull: T.Task<O.Option<B>>;
+  // reads started, so the next read's position, and the next position to
+  // hand out
+  started: number;
+  delivered: number;
+  reading: number;
+  // reads it may have in flight: one at first, and one more for every value
+  // it brings
+  allowed: number;
+  // the first position that came back empty
+  end: number;
+  // what reads brought, from the next position to hand out on
+  readonly reads: (InnerRead<B> | undefined)[];
+}
+
+// One source element, in source order: being read, failed to read or to map,
+// the end of the source, or an inner iterable.
+type FlatMapSlot<B> =
+  | { readonly _tag: "Pending" }
+  | { readonly _tag: "Failed"; readonly error: unknown }
+  | { readonly _tag: "End" }
+  | Inner<B>;
+
+// flatMap, handing out values in source order
+function flatMapInOrder<A, B>(
+  f: (a: A) => AsyncIterable<B>,
+  fa: AsyncIterable<A>,
+): AsyncIterable<B> {
+  const nextOuter = getAsyncIteratorNextTask(fa);
+  // one for every source element read or being read, oldest first, until
+  // its values are all handed out. Boxed, so a read can fill in its slot.
+  const slots: { slot: FlatMapSlot<B> }[] = [];
+  // pulls waiting for a value, oldest first
+  const waiting: {
+    resolve: (b: O.Option<B>) => void;
+    reject: (error: unknown) => void;
+  }[] = [];
+  let isOuterDone = false;
+  // reads in flight, on the source and on inner iterables
+  let reading = 0;
+  // values and errors read but not yet handed out
+  let held = 0;
+
+  function readOuter() {
+    const box: { slot: FlatMapSlot<B> } = { slot: { _tag: "Pending" } };
+    slots.push(box);
+    reading++;
+    nextOuter().then(
+      (maybeA) => {
+        reading--;
+        if (O.isNone(maybeA)) {
+          isOuterDone = true;
+          box.slot = { _tag: "End" };
+        } else {
+          try {
+            box.slot = {
+              _tag: "Inner",
+              pull: getAsyncIteratorNextTask(f(maybeA.value)),
+              started: 0,
+              delivered: 0,
+              reading: 0,
+              allowed: 1,
+              end: Infinity,
+              reads: [],
+            };
+          } catch (error) {
+            held++;
+            box.slot = { _tag: "Failed", error };
+          }
+        }
+        settle();
+      },
+      (error: unknown) => {
+        reading--;
+        held++;
+        box.slot = { _tag: "Failed", error };
+        settle();
+      },
+    );
+  }
+
+  function readInner(inner: Inner<B>) {
+    const at = inner.started++;
+    reading++;
+    inner.reading++;
+    inner.pull().then(
+      (maybeB) => {
+        reading--;
+        inner.reading--;
+        if (O.isSome(maybeB)) {
+          inner.allowed++;
+        }
+        record(inner, at, maybeB);
+        settle();
+      },
+      (error: unknown) => {
+        reading--;
+        inner.reading--;
+        record(inner, at, { _tag: "Failed", error });
+        settle();
+      },
+    );
+  }
+
+  function record(inner: Inner<B>, at: number, read: InnerRead<B>) {
+    // reads past the end come back empty; anything else there is dropped
+    if (at >= inner.end) {
+      return;
     }
 
-    async function next(): Promise<O.Option<B>> {
-      if (buffer.length > 0) {
-        return O.some(buffer.shift() as B);
+    const i = at - inner.delivered;
+
+    if (read._tag === "None") {
+      inner.end = at;
+      inner.reads.splice(i + 1).forEach((later) => {
+        if (later !== undefined && later._tag !== "None") {
+          held--;
+        }
+      });
+    } else {
+      held++;
+    }
+
+    inner.reads[i] = read;
+  }
+
+  function hasRoom(slot: FlatMapSlot<B>): slot is Inner<B> {
+    return (
+      slot._tag === "Inner" &&
+      slot.end === Infinity &&
+      slot.reading < slot.allowed
+    );
+  }
+
+  // Hands out what was read, in source order. Then keeps the oldest slot
+  // read, one read for every waiting pull as far as its ramp allows, and
+  // reads ahead while reads in flight and values held are fewer than the
+  // waiting pulls. Answers every waiting pull with None once the source's
+  // end is due. Runs after every pull and every read, so a waiting pull
+  // never depends on a later pull to settle.
+  function settle() {
+    while (waiting.length > 0 && slots.length > 0) {
+      const head = slots[0].slot;
+
+      if (head._tag === "Failed") {
+        slots.shift();
+        held--;
+        waiting.shift()?.reject(head.error);
+      } else if (head._tag === "Inner") {
+        const read = head.reads[0];
+        if (read === undefined) {
+          break;
+        }
+
+        head.reads.shift();
+        head.delivered++;
+        if (read._tag === "None") {
+          slots.shift();
+        } else {
+          held--;
+          if (read._tag === "Some") {
+            waiting.shift()?.resolve(read);
+          } else {
+            waiting.shift()?.reject(read.error);
+          }
+        }
+      } else {
+        break;
+      }
+    }
+
+    if (waiting.length === 0) {
+      return;
+    }
+
+    const head = slots.length > 0 ? slots[0].slot : undefined;
+
+    if (head?._tag === "End") {
+      waiting.splice(0).forEach((pull) => {
+        pull.resolve(O.none);
+      });
+      return;
+    }
+
+    if (head === undefined) {
+      if (!isOuterDone) {
+        readOuter();
+      }
+    } else if (head._tag === "Inner") {
+      while (
+        reading < waiting.length &&
+        head.end === Infinity &&
+        head.reading < head.allowed
+      ) {
+        readInner(head);
       }
 
-      const fromBuffer = addToFromBufferQueue();
-      await toBuffer();
-      return fromBuffer;
+      // held values further on must not keep the oldest slot unread
+      if (head.started === head.delivered) {
+        readInner(head);
+      }
     }
 
-    return {
-      async *[Symbol.asyncIterator]() {
-        const o = await next();
-        if (O.isSome(o)) {
-          yield o.value;
-        }
-      },
-    };
-  };
+    let scan = 0;
+    while (reading + held < waiting.length) {
+      while (scan < slots.length && !hasRoom(slots[scan].slot)) {
+        scan++;
+      }
+
+      const slot = scan < slots.length ? slots[scan].slot : undefined;
+      if (slot !== undefined && hasRoom(slot)) {
+        readInner(slot);
+      } else if (!isOuterDone) {
+        readOuter();
+      } else {
+        break;
+      }
+    }
+  }
+
+  function next(): Promise<O.Option<B>> {
+    return new Promise((resolve, reject) => {
+      waiting.push({ resolve, reject });
+      settle();
+    });
+  }
+
+  return fromPull(next);
+}
 
 /**
+ * Like `flatMap` for a function that returns a sync `Iterable`, without
+ * turning each one into an `AsyncIterable`. Inner iterables are read lazily,
+ * one element per pull, so they can be large or infinite. An error from the
+ * source, from `f` or from an inner iterable rejects one pull, and the
+ * stream goes on with the next element.
+ *
  * @category sequencing
  * @since 1.0.0
  */
 export const flatMapIterable =
   <A, B>(f: (a: A) => Iterable<B>) =>
   (fa: AsyncIterable<A>): AsyncIterable<B> => {
-    const buffer: B[] = [];
-    const fromBufferQueue: ((b: O.Option<B>) => void)[] = [];
+    const nextOuter = getAsyncIteratorNextTask(fa);
+    // inner iterators not yet finished, oldest first
+    const inners: Iterator<B>[] = [];
+    // errors no pull has been told about yet
+    const errors: unknown[] = [];
+    // pulls waiting for a value, oldest first
+    const waiting: {
+      resolve: (b: O.Option<B>) => void;
+      reject: (error: unknown) => void;
+    }[] = [];
+    let isOuterDone = false;
+    let reading = 0;
 
-    const nextAIFB = pipe(fa, getAsyncIteratorNextTask, TO.map(f));
-    let isNextAIFBDone = false;
-    let waitingForValues = 0; // fight against race conditions
-
-    async function toBuffer() {
-      if (!isNextAIFBDone) {
-        waitingForValues++;
-        const maybeAIB = await nextAIFB();
-        waitingForValues--;
-
-        if (O.isSome(maybeAIB)) {
-          buffer.push(...maybeAIB.value);
-        } else {
-          isNextAIFBDone = true;
-        }
-      }
-
-      if (!isNextAIFBDone && buffer.length === 0) {
-        await toBuffer();
-      }
-
-      dispatchFromBuffer();
-    }
-
-    function dispatchFromBuffer() {
-      if (buffer.length > 0) {
-        const fromTasks = fromBufferQueue.splice(0, buffer.length);
-        const values = buffer.splice(0, fromTasks.length);
-
-        pipe(
-          fromTasks,
-          A.zip(values),
-          A.map(([task, value]) => {
-            task(O.some(value));
-          }),
-        );
-      }
-
-      if (waitingForValues > 0 || buffer.length > 0) {
-        return;
-      }
-
-      const hopeless = fromBufferQueue.splice(0);
-      hopeless.forEach((task) => {
-        task(O.none);
-      });
-    }
-
-    function addToFromBufferQueue() {
-      return new Promise<O.Option<B>>((resolve) =>
-        fromBufferQueue.push(resolve),
+    function startRead() {
+      reading++;
+      nextOuter().then(
+        (maybeA) => {
+          reading--;
+          if (O.isNone(maybeA)) {
+            isOuterDone = true;
+          } else {
+            try {
+              inners.push(f(maybeA.value)[Symbol.iterator]());
+            } catch (error) {
+              errors.push(error);
+            }
+          }
+          settle();
+        },
+        (error: unknown) => {
+          reading--;
+          errors.push(error);
+          settle();
+        },
       );
     }
 
-    async function next(): Promise<O.Option<B>> {
-      if (buffer.length > 0) {
-        return O.some(buffer.shift() as B);
+    // Answers waiting pulls with errors, then with values taken from the
+    // inner iterators one at a time, keeps one outer read in flight for every
+    // pull still waiting, and answers the rest with None once nothing is left.
+    // Runs after every pull and every read, so a waiting pull never depends
+    // on a later pull to settle.
+    function settle() {
+      while (waiting.length > 0 && errors.length > 0) {
+        waiting.shift()?.reject(errors.shift());
       }
 
-      const fromBuffer = addToFromBufferQueue();
-      await toBuffer();
-      return fromBuffer;
+      while (waiting.length > 0 && inners.length > 0) {
+        let result: IteratorResult<B>;
+        try {
+          result = inners[0].next();
+        } catch (error) {
+          inners.shift();
+          waiting.shift()?.reject(error);
+          continue;
+        }
+
+        if (result.done) {
+          inners.shift();
+        } else {
+          waiting.shift()?.resolve(O.some(result.value));
+        }
+      }
+
+      while (!isOuterDone && reading < waiting.length) {
+        startRead();
+      }
+
+      if (isOuterDone && reading === 0) {
+        waiting.splice(0).forEach((pull) => {
+          pull.resolve(O.none);
+        });
+      }
     }
 
-    return {
-      async *[Symbol.asyncIterator]() {
-        const o = await next();
-        if (O.isSome(o)) {
-          yield o.value;
-        }
-      },
-    };
+    function next(): Promise<O.Option<B>> {
+      return new Promise((resolve, reject) => {
+        waiting.push({ resolve, reject });
+        settle();
+      });
+    }
+
+    return fromPull(next);
   };
 
 /**
@@ -612,15 +960,14 @@ export const flatMapIterable =
 export const flatMapTaskWithIndex =
   <A, B>(f: (index: number, a: A) => T.Task<B>) =>
   (fa: AsyncIterable<A>): AsyncIterable<B> => {
+    const pull = consume(fa);
     let i = 0;
-
-    return {
-      async *[Symbol.asyncIterator]() {
-        for await (const a of fa) {
-          yield await f(i++, a)();
-        }
-      },
-    };
+    return fromPull(async () => {
+      // the element's position in the source: this read starts now
+      const index = i++;
+      const maybeA = await pull();
+      return O.isSome(maybeA) ? O.some(await f(index, maybeA.value)()) : O.none;
+    });
   };
 
 /**
@@ -713,27 +1060,16 @@ export const filterWithIndex: {
   ): (fa: AsyncIterable<A>) => AsyncIterable<B>;
   <A>(
     predicateWithIndex: PredicateWithIndex<number, A>,
-  ): <B extends A>(fb: AsyncIterable<A>) => AsyncIterable<B>;
+  ): <B extends A>(fb: AsyncIterable<B>) => AsyncIterable<B>;
   <A>(
     predicateWithIndex: PredicateWithIndex<number, A>,
   ): (fa: AsyncIterable<A>) => AsyncIterable<A>;
 } =
   <A>(predicateWithIndex: PredicateWithIndex<number, A>) =>
-  (fa: AsyncIterable<A>): AsyncIterable<A> => {
-    let i = 0;
-
-    async function* next(): AsyncGenerator<A> {
-      for await (const a of fa) {
-        if (predicateWithIndex(i++, a)) {
-          yield a;
-        } else {
-          yield* next();
-        }
-      }
-    }
-
-    return fromAsyncGenerator(next);
-  };
+  (fa: AsyncIterable<A>): AsyncIterable<A> =>
+    pullFilterMap(fa, (index, a) =>
+      predicateWithIndex(index, a) ? O.some(a) : O.none,
+    );
 
 /**
  * @category filtering
@@ -770,21 +1106,10 @@ export const filterTaskWithIndex: {
   ): (fa: AsyncIterable<A>) => AsyncIterable<A>;
 } =
   <A>(predicateWithIndex: PredicateTaskWithIndex<number, A>) =>
-  (fa: AsyncIterable<A>) => {
-    let i = 0;
-
-    async function* next(): AsyncGenerator<A> {
-      for await (const a of fa) {
-        if (await predicateWithIndex(i++, a)()) {
-          yield a;
-        } else {
-          yield* next();
-        }
-      }
-    }
-
-    return fromAsyncGenerator(next);
-  };
+  (fa: AsyncIterable<A>) =>
+    pullFilterMap(fa, async (index, a) =>
+      (await predicateWithIndex(index, a)()) ? O.some(a) : O.none,
+    );
 
 /**
  * @category filtering
@@ -812,22 +1137,8 @@ export const filterTask: {
  */
 export const filterMapWithIndex =
   <A, B>(f: (i: number, a: A) => O.Option<B>) =>
-  (fa: AsyncIterable<A>): AsyncIterable<B> => {
-    let i = 0;
-
-    async function* next(): AsyncGenerator<B> {
-      for await (const a of fa) {
-        const optionB = f(i++, a);
-        if (O.isSome(optionB)) {
-          yield optionB.value;
-        } else {
-          yield* next();
-        }
-      }
-    }
-
-    return fromAsyncGenerator(next);
-  };
+  (fa: AsyncIterable<A>): AsyncIterable<B> =>
+    pullFilterMap(fa, f);
 
 /**
  * @category filtering
@@ -842,22 +1153,8 @@ export const filterMap = <A, B>(f: (a: A) => O.Option<B>) =>
  */
 export const filterMapTaskWithIndex =
   <A, B>(f: (i: number, a: A) => T.Task<O.Option<B>>) =>
-  (fa: AsyncIterable<A>): AsyncIterable<B> => {
-    let i = 0;
-
-    async function* next(): AsyncGenerator<B> {
-      for await (const a of fa) {
-        const optionB = await f(i++, a)();
-        if (O.isSome(optionB)) {
-          yield optionB.value;
-        } else {
-          yield* next();
-        }
-      }
-    }
-
-    return fromAsyncGenerator(next);
-  };
+  (fa: AsyncIterable<A>): AsyncIterable<B> =>
+    pullFilterMap(fa, (index, a) => f(index, a)());
 
 /**
  * @category filtering
@@ -882,19 +1179,8 @@ export const compact: <A>(fa: AsyncIterable<O.Option<A>>) => AsyncIterable<A> =
  */
 export const rights = <E, A>(
   fa: AsyncIterable<Either<E, A>>,
-): AsyncIterable<A> => {
-  async function* next(): AsyncGenerator<A> {
-    for await (const a of fa) {
-      if (a._tag === "Right") {
-        yield a.right;
-      } else {
-        yield* next();
-      }
-    }
-  }
-
-  return fromAsyncGenerator(next);
-};
+): AsyncIterable<A> =>
+  pullFilterMap(fa, (_, a) => (a._tag === "Right" ? O.some(a.right) : O.none));
 
 /**
  * @category filtering
@@ -902,22 +1188,16 @@ export const rights = <E, A>(
  */
 export const lefts = <E, A>(
   fa: AsyncIterable<Either<E, A>>,
-): AsyncIterable<E> => {
-  async function* next(): AsyncGenerator<E> {
-    for await (const a of fa) {
-      if (a._tag === "Left") {
-        yield a.left;
-      } else {
-        yield* next();
-      }
-    }
-  }
-
-  return fromAsyncGenerator(next);
-};
+): AsyncIterable<E> =>
+  pullFilterMap(fa, (_, a) => (a._tag === "Left" ? O.some(a.left) : O.none));
 
 /**
  * Creates a new `AsyncIterable` removing duplicate elements, keeping the first occurrence of an element, based on a `Eq<A>`.
+ *
+ * Each element is compared with every unique one kept so far, so this is
+ * quadratic. When the elements have a key a `Set` can compare, `uniqBy` is
+ * linear.
+ *
  * @category filtering
  * @since 1.0.0
  */
@@ -926,18 +1206,47 @@ export const uniq =
   (fa: AsyncIterable<A>): AsyncIterable<A> => {
     const uniques: Array<A> = [];
 
-    async function* next(): AsyncGenerator<A> {
-      for await (const a of fa) {
-        if (uniques.every((o) => !E.equals(o, a))) {
-          uniques.push(a);
-          yield a;
-        } else {
-          yield* next();
+    return pullFilterMap(fa, (_, a) => {
+      if (uniques.some((o) => E.equals(o, a))) {
+        return O.none;
+      }
+      uniques.push(a);
+      return O.some(a);
+    });
+  };
+
+/**
+ * Creates a new `AsyncIterable` removing duplicate elements, keeping the first
+ * occurrence, where two elements are duplicates when `key` gives them the
+ * same key. Keys are compared as a `Set` compares them (SameValueZero: by
+ * value for primitives, by reference for objects), so this is linear.
+ *
+ * Under parallel pulls, "first" is the first to arrive.
+ *
+ * @category filtering
+ * @since 0.7.0
+ */
+export const uniqBy =
+  <A>(key: (a: A) => unknown) =>
+  (fa: AsyncIterable<A>): AsyncIterable<A> => {
+    const next = getAsyncIteratorNextTask(fa);
+    const seen = new Set<unknown>();
+
+    return fromPull(async () => {
+      // skip duplicates in a loop, so a long run of them can't nest
+      for (;;) {
+        const a = await next();
+        if (O.isNone(a)) {
+          return a;
+        }
+
+        const k = key(a.value);
+        if (!seen.has(k)) {
+          seen.add(k);
+          return a;
         }
       }
-    }
-
-    return fromAsyncGenerator(next);
+    });
   };
 
 /**
@@ -951,23 +1260,17 @@ export function transform<A, B>(
   return (fa: AsyncIterable<A>): AsyncIterable<B> => {
     let isFlushed = false;
 
-    async function* next(): AsyncGenerator<B> {
-      for await (const a of fa) {
-        const b = transform(a);
-        if (O.isSome(b)) {
-          yield b.value;
-        } else {
-          yield* next();
+    return pullFilterMap(
+      fa,
+      (_, a) => transform(a),
+      () => {
+        if (isFlushed || !flush) {
+          return O.none;
         }
-      }
-
-      if (!isFlushed && flush) {
         isFlushed = true;
-        yield flush();
-      }
-    }
-
-    return fromAsyncGenerator(next);
+        return O.some(flush());
+      },
+    );
   };
 }
 
@@ -982,23 +1285,17 @@ export function transformTask<A, B>(
   return (fa: AsyncIterable<A>): AsyncIterable<B> => {
     let isFlushed = false;
 
-    async function* next(): AsyncGenerator<B> {
-      for await (const a of fa) {
-        const b = await transform(a)();
-        if (O.isSome(b)) {
-          yield b.value;
-        } else {
-          yield* next();
+    return pullFilterMap(
+      fa,
+      (_, a) => transform(a)(),
+      () => {
+        if (isFlushed || !flush) {
+          return O.none;
         }
-      }
-
-      if (!isFlushed && flush) {
         isFlushed = true;
-        yield await flush()();
-      }
-    }
-
-    return fromAsyncGenerator(next);
+        return flush()().then((b) => O.some(b));
+      },
+    );
   };
 }
 
@@ -1026,7 +1323,14 @@ export const tap: {
 export const tapTask: {
   <A, _>(f: (a: A) => T.Task<_>): (self: AsyncIterable<A>) => AsyncIterable<A>;
   <A, _>(self: AsyncIterable<A>, f: (a: A) => T.Task<_>): AsyncIterable<A>;
-} = /*#__PURE__*/ dual(2, tapTask_(FromTask, Chain));
+} = /*#__PURE__*/ dual(
+  2,
+  <A, _>(self: AsyncIterable<A>, f: (a: A) => T.Task<_>): AsyncIterable<A> =>
+    pipe(
+      self,
+      flatMapTask((a: A) => () => f(a)().then(() => a)),
+    ),
+);
 
 /**
  * @category combinators
@@ -1035,12 +1339,22 @@ export const tapTask: {
 export const tapIO: {
   <A, _>(f: (a: A) => IO<_>): (self: AsyncIterable<A>) => AsyncIterable<A>;
   <A, _>(self: AsyncIterable<A>, f: (a: A) => IO<_>): AsyncIterable<A>;
-} = /*#__PURE__*/ dual(2, tapIO_(FromIO, Chain));
+} = /*#__PURE__*/ dual(
+  2,
+  <A, _>(self: AsyncIterable<A>, f: (a: A) => IO<_>): AsyncIterable<A> =>
+    pipe(
+      self,
+      map((a: A) => {
+        f(a)();
+        return a;
+      }),
+    ),
+);
 
-// -------------------------------------------------------------------------------------
-// do notation
-// -------------------------------------------------------------------------------------
 /**
+ * Every consumer built from it (a combinator or a fold) gets its own copy,
+ * so one such source can start any number of pipelines.
+ *
  * @category do notation
  * @since 1.0.0
  */
@@ -1073,31 +1387,25 @@ export {
 export const apS = /*#__PURE__*/ apS_(Apply);
 
 /**
- * the order of results does not corresponds to order of async iterator elements
+ * Collects the values into an Iterable, pulling up to `limit` at a time. See
+ * [`toArrayPar`](#toarraypar) for the order, and `keepOrder`.
+ *
  * @category folding
  * @since 1.0.0
  */
-export function toIterableLimited<A>(limit: number) {
-  return flow(
-    reduceUntilWithIndexLimited<A, Array<A>>(
-      limit,
-      constTrue,
-      A.zero<A>(),
-      (_, b, a) => {
-        b.push(a);
-        return b;
-      },
-    ),
-    T.map(I.fromReadonlyArray),
-  );
+export function toIterablePar<A>(limit: number, options?: OrderOptions) {
+  return flow(toArrayPar<A>(limit, options), T.map(I.fromReadonlyArray));
 }
 
 /**
+ * Same as [`toIterablePar`](#toiterablepar).
+ *
+ * @deprecated Use [`toIterablePar`](#toiterablepar). Kept as an alias, to be removed in the next major version.
  * @category folding
  * @since 1.0.0
  */
-export function toIterablePar<A>(limit: number) {
-  return toIterableLimited<A>(limit);
+export function toIterableLimited<A>(limit: number, options?: OrderOptions) {
+  return toIterablePar<A>(limit, options);
 }
 
 /**
@@ -1105,32 +1413,40 @@ export function toIterablePar<A>(limit: number) {
  * @since 1.0.0
  */
 export function toIterableSeq<A>() {
-  return toIterableLimited<A>(1);
+  return toIterablePar<A>(1);
 }
 
 /**
- * preserves the order of elements coming from async iterator and corresponding results
+ * Collects the values into an Array, pulling up to `limit` at a time.
+ *
+ * By default the values come as their pulls finish. With
+ * `{ keepOrder: true }` they come in the order their pulls started, whatever
+ * order the pulls finish in, which costs a little. For a source read
+ * directly, through one-to-one combinators such as `map` and `flatMapTask`,
+ * or through `flatMap` with `keepOrder`, that is the source order, the same
+ * as `toArraySeq`. Combinators that skip or expand elements as their reads
+ * finish (`filter`, `flatMapIterable`, `flatMap` without `keepOrder`) can
+ * hand out elements in a different order under parallel pulls.
+ *
  * @category folding
  * @since 1.0.0
  */
-export function toArrayLimited<A>(limit: number) {
-  return reduceUntilWithIndexLimited<A, Array<A>>(
-    limit,
-    constTrue,
-    A.zero<A>(),
-    (i, b, a) => {
-      b[i] = a;
-      return b;
-    },
+export function toArrayPar<A>(limit: number, options?: OrderOptions) {
+  return flow(
+    collect<A>(limit, constTrue, options?.keepOrder),
+    T.map(({ values }) => values),
   );
 }
 
 /**
+ * Same as [`toArrayPar`](#toarraypar).
+ *
+ * @deprecated Use [`toArrayPar`](#toarraypar). Kept as an alias, to be removed in the next major version.
  * @category folding
  * @since 1.0.0
  */
-export function toArrayPar<A>(limit: number) {
-  return toArrayLimited<A>(limit);
+export function toArrayLimited<A>(limit: number, options?: OrderOptions) {
+  return toArrayPar<A>(limit, options);
 }
 
 /**
@@ -1138,36 +1454,60 @@ export function toArrayPar<A>(limit: number) {
  * @since 1.0.0
  */
 export function toArraySeq<A>() {
-  return toArrayLimited<A>(1);
+  return toArrayPar<A>(1);
 }
 
 /**
+ * Pulls up to `limit` elements at a time and combines them, as
+ * [`foldMapPar`](#foldmappar) does, in the order their pulls finish unless
+ * `{ keepOrder: true }` is given. The index is the order the element's pull
+ * started in, its position in the source for a source read directly.
+ *
  * @category folding
  * @since 1.0.0
  */
 export const foldMapWithIndexPar =
-  <M>(M: Monoid<M>, limit: number) =>
+  <M>(M: Monoid<M>, limit: number, options?: OrderOptions) =>
   <A>(f: (i: number, a: A) => M) =>
-  (fa: AsyncIterable<A>): T.Task<M> =>
-    pipe(
-      fa,
-      reduceUntilWithIndexLimited(limit, constTrue, M.empty, (i, b, a) =>
-        M.concat(b, f(i, a)),
-      ),
-    );
+  (fa: AsyncIterable<A>): T.Task<M> => {
+    const concat = (i: number, b: M, a: A) => M.concat(b, f(i, a));
+
+    return options?.keepOrder === true
+      ? reduceInOrderLimited(limit, () => M.empty, concat)(fa)
+      : reduceUntilWithIndexLimitedLazy(
+          limit,
+          constTrue,
+          () => M.empty,
+          concat,
+        )(fa);
+  };
 
 /**
+ * Pulls up to `limit` elements at a time and combines them.
+ *
+ * By default they combine as their pulls finish, which with a limit above 1
+ * need not be source order, so the result is [`foldMapSeq`](#foldmapseq)'s
+ * only when `M.concat` is commutative. Number addition is not quite: past
+ * `Number.MAX_SAFE_INTEGER` it rounds, and the order can show in the sum.
+ *
+ * With `{ keepOrder: true }` they combine in the order their pulls started,
+ * which is the source order for a source read directly or through one-to-one
+ * combinators, so the result is `foldMapSeq`'s for any monoid. A value that
+ * finishes ahead of an earlier one waits for it.
+ *
  * @category folding
  * @since 1.0.0
  */
 export const foldMapPar: <M>(
   M: Monoid<M>,
   limit: number,
+  options?: OrderOptions,
 ) => <A>(f: (a: A) => M) => (fa: AsyncIterable<A>) => T.Task<M> = (
   M,
   limit,
+  options,
 ) => {
-  const foldMapWithIndexM = foldMapWithIndexPar(M, limit);
+  const foldMapWithIndexM = foldMapWithIndexPar(M, limit, options);
   return (f) => foldMapWithIndexM((_, a) => f(a));
 };
 
