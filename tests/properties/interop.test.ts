@@ -9,19 +9,21 @@ import {
   delaysFor,
   drawFunction,
   hops,
+  limits,
   nativeSource,
   pullSource,
+  sorted,
   values,
   withDeadline,
 } from "./support";
 
-// Property 3 of MM-1101: values cross the boundary with native async
-// iterables intact, in both directions.
+// Property 3 of MM-1101: values cross the boundary with standard async
+// iterables intact, in both directions, through the adapters (MM-1094).
 //
-// Every property here fails today (MM-1094). The library's iterables yield one
-// element per [Symbol.asyncIterator]() call so they can be pulled in
-// parallel, and nothing converts at the boundary. Flip each to `test` as the
-// adapters land.
+// The library's iterables yield one element per [Symbol.asyncIterator]() call
+// so they can be pulled in parallel. Standard ones come in through
+// AI.fromAsyncIterable or AI.fromAsyncGenerator, and go out through
+// AI.toAsyncGenerator.
 
 async function collect<A>(iterable: AsyncIterable<A>): Promise<Array<A>> {
   const out: Array<A> = [];
@@ -31,49 +33,121 @@ async function collect<A>(iterable: AsyncIterable<A>): Promise<Array<A>> {
   return out;
 }
 
-describe("native iterables (MM-1094)", () => {
-  test.fails("for await reads every element of library output", () =>
+// A standard async iterable that starts again on every iteration, like a
+// class with an `async *[Symbol.asyncIterator]()` method.
+function reiterable<A>(items: ReadonlyArray<A>): AsyncIterable<A> {
+  return {
+    async *[Symbol.asyncIterator]() {
+      for (const item of items) {
+        await hops(1);
+        yield item;
+      }
+    },
+  };
+}
+
+describe("standard async iterables (MM-1094)", () => {
+  test("toAsyncGenerator gives for await every element of library output", () =>
     hegel.testAsync(async (tc) => {
       const xs = tc.draw(values, "xs");
       const f = drawFunction(tc);
       const source = pullSource(xs, delaysFor(tc, xs.length));
 
-      const out = await withDeadline(collect(pipe(source, AI.map(f))));
+      const out = await withDeadline(
+        collect(pipe(source, AI.map(f), AI.toAsyncGenerator)),
+      );
 
       expect(out).toStrictEqual(xs.map(f));
-    }),
-  );
+    }));
 
-  test.fails("toArraySeq reads every element of a native generator", () =>
+  test("fromAsyncIterable reads every element of a native generator", () =>
     hegel.testAsync(async (tc) => {
       const xs = tc.draw(values, "xs");
       const source = nativeSource(xs, delaysFor(tc, xs.length));
 
-      const out = await withDeadline(pipe(source, AI.toArraySeq())());
+      const out = await withDeadline(
+        pipe(source, AI.fromAsyncIterable, AI.toArraySeq())(),
+      );
 
       expect(out).toStrictEqual(xs);
-    }),
-  );
+    }));
 
-  test.fails(
-    "fromAsyncGenerator reads every element of a native generator",
-    () =>
-      hegel.testAsync(async (tc) => {
-        const xs = tc.draw(values, "xs");
-        const generator = nativeSource(xs, delaysFor(tc, xs.length));
+  test("fromAsyncIterable can be pulled in parallel", () =>
+    hegel.testAsync(async (tc) => {
+      const xs = tc.draw(values, "xs");
+      const f = drawFunction(tc);
+      const limit = tc.draw(limits, "limit");
+      const source = nativeSource(xs, delaysFor(tc, xs.length));
 
-        const out = await withDeadline(
-          pipe(
-            AI.fromAsyncGenerator(() => generator as AsyncGenerator<number>),
-            AI.toArraySeq(),
-          )(),
-        );
+      const out = await withDeadline(
+        pipe(source, AI.fromAsyncIterable, AI.map(f), AI.toArrayPar(limit))(),
+      );
 
-        expect(out).toStrictEqual(xs);
-      }),
-  );
+      expect(sorted(out)).toStrictEqual(sorted(xs.map(f)));
+    }));
 
-  test.fails("AIE.tryCatch keeps a native generator's error", () =>
+  test("fromAsyncIterable reads a re-iterable object once", () =>
+    hegel.testAsync(async (tc) => {
+      const xs = tc.draw(values, "xs");
+
+      const out = await withDeadline(
+        pipe(reiterable(xs), AI.fromAsyncIterable, AI.toArraySeq())(),
+      );
+
+      expect(out).toStrictEqual(xs);
+    }));
+
+  test("fromAsyncGenerator reads every element of a native generator", () =>
+    hegel.testAsync(async (tc) => {
+      const xs = tc.draw(values, "xs");
+      const generator = nativeSource(xs, delaysFor(tc, xs.length));
+
+      const out = await withDeadline(
+        pipe(
+          AI.fromAsyncGenerator(() => generator as AsyncGenerator<number>),
+          AI.toArraySeq(),
+        )(),
+      );
+
+      expect(out).toStrictEqual(xs);
+    }));
+
+  test("fromAsyncGenerator gives every pipeline its own generator", () =>
+    hegel.testAsync(async (tc) => {
+      const xs = tc.draw(values, "xs");
+      const source = AI.fromAsyncGenerator(async function* () {
+        for (const x of xs) {
+          await hops(1);
+          yield x;
+        }
+      });
+
+      expect(
+        await withDeadline(AI.toArraySeq<number>()(source)()),
+      ).toStrictEqual(xs);
+      expect(
+        await withDeadline(AI.toArraySeq<number>()(source)()),
+      ).toStrictEqual(xs);
+    }));
+
+  test("toAsyncGenerator then fromAsyncIterable gives the values back", () =>
+    hegel.testAsync(async (tc) => {
+      const xs = tc.draw(values, "xs");
+      const source = pullSource(xs, delaysFor(tc, xs.length));
+
+      const out = await withDeadline(
+        pipe(
+          source,
+          AI.toAsyncGenerator,
+          AI.fromAsyncIterable,
+          AI.toArraySeq(),
+        )(),
+      );
+
+      expect(out).toStrictEqual(xs);
+    }));
+
+  test("AIE.tryCatch keeps a native generator's error", () =>
     hegel.testAsync(async (tc) => {
       const xs = tc.draw(values, "xs");
       const failAt = tc.draw(
@@ -83,21 +157,27 @@ describe("native iterables (MM-1094)", () => {
       async function* failing() {
         for (const [i, x] of xs.entries()) {
           if (i === failAt) {
-            throw new Error(`failed at ${i}`);
+            throw new Error(`failed at ${String(i)}`);
           }
           await hops(1);
           yield x;
         }
         if (failAt === xs.length) {
-          throw new Error(`failed at ${failAt}`);
+          throw new Error(`failed at ${String(failAt)}`);
         }
       }
 
       const out = await withDeadline(
-        pipe(failing(), AIE.tryCatchToError(), AIE.toArraySeq())(),
+        pipe(
+          failing(),
+          AI.fromAsyncIterable,
+          AIE.tryCatchToError(),
+          AIE.toArraySeq(),
+        )(),
       );
 
-      expect(E.isLeft(out)).toBe(true);
-    }),
-  );
+      expect(out).toStrictEqual(
+        E.left(new Error(`failed at ${String(failAt)}`)),
+      );
+    }));
 });

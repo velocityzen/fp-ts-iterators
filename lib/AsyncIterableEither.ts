@@ -73,6 +73,7 @@ import {
   tapEither as tapEither_,
   tapError as tapError_,
 } from "./internalEither";
+import { pullEach } from "./internalPull";
 import { restart } from "./internalRestart";
 
 /**
@@ -244,6 +245,10 @@ export const fromIterable: <A, E = never>(
 ) => AsyncIterableEither<E, A> = rightIterable;
 
 /**
+ * Lifts an iterable of this library into an `AsyncIterableEither`. Convert an
+ * async iterable from outside the library with `AsyncIterable.fromAsyncIterable`
+ * first.
+ *
  * @category conversions
  * @since 1.0.0
  */
@@ -933,7 +938,7 @@ export const filterTaskEitherWithIndex: {
       }
     }
 
-    return AI.fromAsyncGenerator(next);
+    return pullEach(next);
   };
 
 /**
@@ -986,7 +991,7 @@ export const filterMapWithIndex =
       }
     }
 
-    return AI.fromAsyncGenerator(next);
+    return pullEach(next);
   };
 
 /**
@@ -1022,7 +1027,7 @@ export const filterMapTaskWithIndex =
       }
     }
 
-    return AI.fromAsyncGenerator(next);
+    return pullEach(next);
   };
 
 /**
@@ -1061,7 +1066,7 @@ export const filterMapTaskEitherWithIndex =
       }
     }
 
-    return AI.fromAsyncGenerator(next);
+    return pullEach(next);
   };
 
 /**

@@ -54,6 +54,7 @@ import {
   reduceUntilWithIndexLimitedLazy,
 } from "./internalReduce";
 import * as I from "./Iterable";
+import { fromAsyncIterator, pullEach } from "./internalPull";
 import { restart, restartable } from "./internalRestart";
 import {
   asUnit as asUnit_,
@@ -194,20 +195,61 @@ export const unfoldTask = <A, B>(
  * @since 1.0.0
  */
 export const fromIterable: <A>(fa: Iterable<A>) => AsyncIterable<A> = (fa) =>
-  restartable(() => pipe(fa, AG.fromIterable, fromAsyncGenerator));
+  restartable(() => pipe(fa, AG.fromIterable, pullEach));
 
 /**
+ * Converts a standard async iterable, such as an async generator, a Node
+ * stream or another library's iterable, into one this library can pull.
+ *
+ * The library's own iterables yield one element per `[Symbol.asyncIterator]()`
+ * call, so they can be pulled in parallel. A standard one is read through a
+ * single iterator instead: its `next()` calls are queued, and it is never
+ * closed with `return()`, so stopping early leaves it open. The result can be
+ * pulled in parallel and is single-use, like the source.
+ *
+ * Use it for every async iterable that comes from outside the library.
+ *
+ * @category conversions
+ * @since 0.7.0
+ */
+export function fromAsyncIterable<A>(fa: AsyncIterable<A>): AsyncIterable<A> {
+  return fromAsyncIterator(() => fa[Symbol.asyncIterator]());
+}
+
+/**
+ * Converts an async generator function into an iterable this library can
+ * pull. Every consumer built from it (a combinator or a fold) calls `fa` once
+ * and reads that generator to the end, as `fromAsyncIterable` does.
+ *
  * @category conversions
  * @since 1.0.0
  */
 export function fromAsyncGenerator<A>(
   fa: LazyArg<AsyncGenerator<A>>,
 ): AsyncIterable<A> {
-  return {
-    async *[Symbol.asyncIterator]() {
-      yield* fa();
-    },
-  };
+  return restartable(() => fromAsyncIterator(fa));
+}
+
+/**
+ * Converts an iterable of this library into a standard async generator, for
+ * `for await` and other code outside the library. It pulls one element at a
+ * time, in order, and finishes when the source ends.
+ *
+ * @category conversions
+ * @since 0.7.0
+ */
+export async function* toAsyncGenerator<A>(
+  fa: AsyncIterable<A>,
+): AsyncGenerator<A> {
+  const next = getAsyncIteratorNextTask(fa);
+
+  for (;;) {
+    const a = await next();
+    if (O.isNone(a)) {
+      return;
+    }
+    yield a.value;
+  }
 }
 
 /**
@@ -663,7 +705,7 @@ export const filterWithIndex: {
       }
     }
 
-    return fromAsyncGenerator(next);
+    return pullEach(next);
   };
 
 /**
@@ -716,7 +758,7 @@ export const filterTaskWithIndex: {
       }
     }
 
-    return fromAsyncGenerator(next);
+    return pullEach(next);
   };
 
 /**
@@ -761,7 +803,7 @@ export const filterMapWithIndex =
       }
     }
 
-    return fromAsyncGenerator(next);
+    return pullEach(next);
   };
 
 /**
@@ -793,7 +835,7 @@ export const filterMapTaskWithIndex =
       }
     }
 
-    return fromAsyncGenerator(next);
+    return pullEach(next);
   };
 
 /**
@@ -832,7 +874,7 @@ export const rights = <E, A>(
     }
   }
 
-  return fromAsyncGenerator(next);
+  return pullEach(next);
 };
 
 /**
@@ -854,7 +896,7 @@ export const lefts = <E, A>(
     }
   }
 
-  return fromAsyncGenerator(next);
+  return pullEach(next);
 };
 
 /**
@@ -880,7 +922,7 @@ export const uniq =
       }
     }
 
-    return fromAsyncGenerator(next);
+    return pullEach(next);
   };
 
 /**
@@ -912,7 +954,7 @@ export function transform<A, B>(
       }
     }
 
-    return fromAsyncGenerator(next);
+    return pullEach(next);
   };
 }
 
@@ -945,7 +987,7 @@ export function transformTask<A, B>(
       }
     }
 
-    return fromAsyncGenerator(next);
+    return pullEach(next);
   };
 }
 

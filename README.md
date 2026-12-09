@@ -13,6 +13,54 @@ npm install fp-ts fp-ts-iterators
 
 `fp-ts` is a peer dependency. Make sure to always have a single version of `fp-ts` installed in your project. Multiple versions are known to cause `tsc` to hang during compilation. You can check the versions currently installed using `npm ls fp-ts` (make sure there's a single version and all the others are marked as `deduped`).
 
+# How the iterables behave
+
+`AsyncIterable` values in this library are **pulled, not iterated**. Every
+`[Symbol.asyncIterator]()` call on one of them yields one element, taken from a
+cursor the iterable shares between calls. That is what lets the `*Par` and
+`*Limited` folds, and `flatMap`, pull several elements at once:
+
+```ts
+import { pipe } from "fp-ts/function";
+import { AsyncIterable as AI } from "fp-ts-iterators";
+
+const pages = pipe(
+  AI.fromIterable(urls),
+  AI.flatMapTask((url) => () => fetch(url).then((res) => res.text())),
+  AI.toArrayPar(4), // up to 4 requests at a time
+);
+
+const bodies = await pages();
+```
+
+A few rules follow from that:
+
+- **Sources built from values can be reused.** `of`, `fromIterable`,
+  `fromLazyArg`, `fromIO`, `fromTask`, `fromAsyncGenerator` and `Do` give every
+  pipeline built from them their own copy.
+- **Other sources are single-use**, and so is a pipeline: once a fold has read
+  it to the end, it is empty.
+- **Convert at the edges.** A standard async iterable, such as an async
+  generator, a Node stream or another library's iterable, has to come in
+  through `AI.fromAsyncIterable` (or `AI.fromAsyncGenerator` for a generator
+  function). Results go out to `for await` through `AI.toAsyncGenerator`. A
+  `for await` straight over a library iterable reads only its first element.
+
+```ts
+const lines = pipe(
+  AI.fromAsyncIterable(readline.createInterface({ input: stream })),
+  AI.filter((line) => line.length > 0),
+);
+
+for await (const line of AI.toAsyncGenerator(lines)) {
+  console.log(line);
+}
+```
+
+- **Errors** from a source reject the fold. Wrap a source that can fail with
+  `AsyncIterableEither.tryCatch` or `AsyncIterableOption.tryCatch` to get them
+  as values.
+
 # Documentation
 
 **Disclaimer**. Teaching functional programming is out of scope of this project, so the documentation assumes you already know what FP is.

@@ -217,6 +217,10 @@ export const fromIterable: <A>(fa: Iterable<A>) => AsyncIterableOption<A> =
   someIterable;
 
 /**
+ * Lifts an iterable of this library into an `AsyncIterableOption`. Convert an
+ * async iterable from outside the library with `AsyncIterable.fromAsyncIterable`
+ * first.
+ *
  * @category conversions
  * @since 1.0.0
  */
