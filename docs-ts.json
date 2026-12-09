@@ -1,4 +1,0 @@
-{
-  "srcDir": "./lib",
-  "exclude": ["lib/internal*.ts"]
-}

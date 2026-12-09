@@ -1,0 +1,5 @@
+{
+  "srcDir": "lib",
+  "exclude": ["lib/internal*.ts"],
+  "outputs": ["html"]
+}

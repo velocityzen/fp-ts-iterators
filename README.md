@@ -84,9 +84,9 @@ for await (const line of AI.toAsyncGenerator(lines)) {
 
 **Disclaimer**. Teaching functional programming is out of scope of this project, so the documentation assumes you already know what FP is.
 
-- [docs](https://velocityzen.github.io/fp-ts-iterators/), generated from the
-  source with `npm run docs` (docs-ts runs from `tools/docs` with its own
-  TypeScript 5)
+- [API reference](https://velocityzen.github.io/fp-ts-iterators/), generated
+  from the source with `npm run docs` by
+  [fp-ts-docs](https://github.com/velocityzen/fp-ts-docs)
 - [fp-ts docs](https://gcanti.github.io/fp-ts)
 - [ecosystem](https://gcanti.github.io/fp-ts/ecosystem/)
 

@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="generator" content="fp-ts-docs">
+<title>AsyncIterableReduce · fp-ts-iterators</title>
+<meta name="description" content="AsyncIterableReduce module">
+<link rel="stylesheet" href="../assets/style.css">
+<script>try{var t=localStorage.getItem("fp-ts-docs-theme");if(t)document.documentElement.dataset.theme=t}catch(e){}</script>
+<script defer src="../assets/search-index.js"></script>
+<script defer src="../assets/app.js"></script>
+</head>
+<body data-root="../">
+<a class="skip-link" href="#content">Skip to content</a>
+<header class="topbar">
+<button class="icon-button menu-toggle" type="button" aria-label="Toggle navigation" aria-expanded="false"><span></span></button>
+<a class="brand" href="../index.html">fp-ts-iterators</a>
+<button class="search-trigger" type="button" aria-label="Search"><span>Search</span><kbd>/</kbd></button>
+<nav class="topbar-links"><a class="topbar-link" href="https://velocityzen.github.io/fp-ts-iterators/">Homepage</a><button class="icon-button theme-toggle" type="button" aria-label="Toggle color theme" title="Toggle color theme"></button></nav>
+</header>
+<div class="layout">
+<aside class="sidebar"><nav class="sidebar-nav" aria-label="Modules"><a class="nav-link" href="../index.html">Home</a><a class="nav-link" href="../modules/index.html">Modules</a><ul class="module-list"><li><a href="../modules/AsyncGenerator.ts.html">AsyncGenerator</a></li><li><a href="../modules/AsyncIterable.ts.html">AsyncIterable</a></li><li><a href="../modules/AsyncIterableEither.ts.html">AsyncIterableEither</a></li><li><a href="../modules/AsyncIterableOption.ts.html">AsyncIterableOption</a></li><li><a href="../modules/AsyncIterableReduce.ts.html" aria-current="page">AsyncIterableReduce</a></li><li><a href="../modules/Generator.ts.html">Generator</a></li><li><a href="../modules/index.ts.html">index</a></li><li><a href="../modules/Iterable.ts.html">Iterable</a></li></ul></nav></aside>
+<main id="content" class="content"><article class="module"><header class="module-header"><div class="eyebrow">Module</div><h1 id="asynciterablereduce-overview">AsyncIterableReduce</h1><div class="module-meta"><span class="since" title="Added in v1.0.0">v1.0.0</span><a class="source" href="https://github.com/velocityzen/fp-ts-iterators/blob/HEAD/lib/AsyncIterableReduce.ts#L1" title="View source">source</a></div></header><section class="category" id="sequencing"><h2 class="category-title"><a href="#sequencing">sequencing</a></h2><article class="decl" id="getasynciteratornexttask" data-kind="function"><header class="decl-header"><h3 class="decl-name"><a class="anchor" href="#getasynciteratornexttask" aria-label="Link to getAsyncIteratorNextTask">#</a><code>getAsyncIteratorNextTask</code></h3><span class="kind kind-function">function</span><span class="spacer"></span><span class="since" title="Added in v1.0.0">v1.0.0</span><a class="source" href="https://github.com/velocityzen/fp-ts-iterators/blob/HEAD/lib/AsyncIterableReduce.ts#L12" title="View source">source</a></header><pre class="code signature"><code><span class="tok-keyword">export</span> <span class="tok-keyword">declare</span> <span class="tok-keyword">function</span> <span class="tok-declaration">getAsyncIteratorNextTask</span><span class="tok-punctuation">&lt;</span><span class="tok-type">A</span><span class="tok-punctuation">&gt;</span><span class="tok-punctuation">(</span>iterable<span class="tok-punctuation">:</span> <span class="tok-type">AsyncIterable</span><span class="tok-punctuation">&lt;</span><span class="tok-type">A</span><span class="tok-punctuation">&gt;</span><span class="tok-punctuation">)</span><span class="tok-punctuation">:</span> T<span class="tok-punctuation">.</span><span class="tok-type">Task</span><span class="tok-punctuation">&lt;</span>O<span class="tok-punctuation">.</span><span class="tok-type">Option</span><span class="tok-punctuation">&lt;</span><span class="tok-type">A</span><span class="tok-punctuation">&gt;</span><span class="tok-punctuation">&gt;</span></code></pre></article><article class="decl" id="reduceuntilwithindexlimited" data-kind="function"><header class="decl-header"><h3 class="decl-name"><a class="anchor" href="#reduceuntilwithindexlimited" aria-label="Link to reduceUntilWithIndexLimited">#</a><code>reduceUntilWithIndexLimited</code></h3><span class="kind kind-function">function</span><span class="spacer"></span><span class="since" title="Added in v1.0.0">v1.0.0</span><a class="source" href="https://github.com/velocityzen/fp-ts-iterators/blob/HEAD/lib/AsyncIterableReduce.ts#L38" title="View source">source</a></header><div class="prose"><p>generic async iterable reducer.</p>
+<ul>
+<li>limit: how many values pull in parallel. A positive integer; anything else
+(0, negative, fractional, NaN or Infinity) throws a RangeError. Up to 256
+pulls start at once; above that, each pull that brings a value starts up
+to two more, so the pulls in flight double each round until they reach
+the limit. A short source is never pulled more than about 256 plus twice
+its length times, whatever the limit.</li>
+<li>until: predicate if the function should keep pulling values from the iterator</li>
+<li>b: reducer accumulator initial value. Every run starts from this same value,
+so <code>f</code> must not mutate it.</li>
+<li>f: reducer function. Its index is the order the value&#39;s pull started in,
+which is the source position for a source read directly. With <code>limit &gt; 1</code>
+values can arrive out of that order, and a pull that found the end can
+leave a gap in it.</li>
+</ul></div><pre class="code signature"><code><span class="tok-keyword">export</span> <span class="tok-keyword">declare</span> <span class="tok-keyword">function</span> <span class="tok-declaration">reduceUntilWithIndexLimited</span><span class="tok-punctuation">&lt;</span><span class="tok-type">A</span><span class="tok-punctuation">,</span> <span class="tok-type">B</span><span class="tok-punctuation">&gt;</span><span class="tok-punctuation">(</span>
+  limit<span class="tok-punctuation">:</span> <span class="tok-builtin">number</span><span class="tok-punctuation">,</span>
+  until<span class="tok-punctuation">:</span> <span class="tok-punctuation">(</span>a<span class="tok-punctuation">:</span> <span class="tok-type">A</span><span class="tok-punctuation">)</span> <span class="tok-punctuation">=&gt;</span> <span class="tok-builtin">boolean</span><span class="tok-punctuation">,</span>
+  b<span class="tok-punctuation">:</span> <span class="tok-type">B</span><span class="tok-punctuation">,</span>
+  f<span class="tok-punctuation">:</span> <span class="tok-punctuation">(</span>i<span class="tok-punctuation">:</span> <span class="tok-builtin">number</span><span class="tok-punctuation">,</span> b<span class="tok-punctuation">:</span> <span class="tok-type">B</span><span class="tok-punctuation">,</span> a<span class="tok-punctuation">:</span> <span class="tok-type">A</span><span class="tok-punctuation">)</span> <span class="tok-punctuation">=&gt;</span> <span class="tok-type">B</span>
+<span class="tok-punctuation">)</span><span class="tok-punctuation">:</span> <span class="tok-punctuation">(</span>iterable<span class="tok-punctuation">:</span> <span class="tok-type">AsyncIterable</span><span class="tok-punctuation">&lt;</span><span class="tok-type">A</span><span class="tok-punctuation">&gt;</span><span class="tok-punctuation">)</span> <span class="tok-punctuation">=&gt;</span> T<span class="tok-punctuation">.</span><span class="tok-type">Task</span><span class="tok-punctuation">&lt;</span><span class="tok-type">B</span><span class="tok-punctuation">&gt;</span></code></pre></article></section></article></main>
+<aside class="toc"><nav class="toc-nav" aria-label="On this page"><div class="toc-title">On this page</div><ul><li><a class="toc-category" href="#sequencing">sequencing</a><ul><li><a href="#getasynciteratornexttask">getAsyncIteratorNextTask</a></li><li><a href="#reduceuntilwithindexlimited">reduceUntilWithIndexLimited</a></li></ul></li></ul></nav></aside>
+</div>
+<div class="search" hidden><div class="search-backdrop"></div><div class="search-panel" role="dialog" aria-modal="true" aria-label="Search">
+<input class="search-input" type="search" placeholder="Search the API" autocomplete="off" spellcheck="false" aria-label="Search the API">
+<ul class="search-results" role="listbox"></ul>
+<div class="search-help"><kbd>↑</kbd><kbd>↓</kbd> to move, <kbd>Enter</kbd> to open, <kbd>Esc</kbd> to close</div>
+</div></div>
+<footer class="footer">Generated by <a href="https://github.com/velocityzen/fp-ts-docs">fp-ts-docs</a></footer>
+</body>
+</html>
