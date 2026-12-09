@@ -51,6 +51,38 @@ export function pullSource<A>(
   };
 }
 
+// A pull-protocol source whose iterators skip the async generator machinery:
+// with a delay of 0, `next()` returns an already-resolved promise, the
+// "iterators that resolve synchronously" the fold reducer guards against.
+export function eagerSource<A>(
+  items: ReadonlyArray<A>,
+  delays: ReadonlyArray<number> = [],
+): AsyncIterable<A> {
+  let cursor = 0;
+  return {
+    [Symbol.asyncIterator](): AsyncIterator<A> {
+      let used = false;
+      return {
+        next(): Promise<IteratorResult<A>> {
+          if (used) {
+            return Promise.resolve({ done: true, value: undefined });
+          }
+          used = true;
+          const index = cursor++;
+          const result: IteratorResult<A> =
+            index < items.length
+              ? { done: false, value: items[index] }
+              : { done: true, value: undefined };
+          const delay = delays[index] ?? 0;
+          return delay === 0
+            ? Promise.resolve(result)
+            : hops(delay).then(() => result);
+        },
+      };
+    },
+  };
+}
+
 export function nativeSource<A>(
   items: ReadonlyArray<A>,
   delays: ReadonlyArray<number> = [],

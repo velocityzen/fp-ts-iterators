@@ -5,7 +5,7 @@
     "lib": ["esnext"],
     "moduleResolution": "bundler",
     "rootDir": "./lib",
-    "types": ["node"],
+    "types": [],
     "esModuleInterop": true,
     "strict": true,
     "noImplicitReturns": true,

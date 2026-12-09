@@ -1,7 +1,6 @@
 import { LazyArg } from "fp-ts/lib/function";
 import * as O from "fp-ts/lib/Option";
 import * as T from "fp-ts/lib/Task";
-import { nextTick } from "node:process";
 import { restart } from "./internalRestart";
 
 export function getAsyncIteratorNextTask<A>(
@@ -95,9 +94,11 @@ export function reduceUntilWithIndexLimitedLazy<A, B>(
 
         running--;
 
-        // keeps it safe from race conditions
-        // due to some iterators resolve synchronously
-        nextTick(() => {
+        // Start the next pull in a later job, not inside this pull's
+        // settlement, so an iterator that answers immediately can't make the
+        // pulls recurse. A promise job works in every runtime; this used to be
+        // Node's process.nextTick (MM-1104).
+        void Promise.resolve().then(() => {
           run();
           if (running === 0) {
             resolve(out);

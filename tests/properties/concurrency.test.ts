@@ -1,16 +1,22 @@
 import * as hegel from "@hegeldev/hegel";
 import * as gs from "@hegeldev/hegel/generators";
+import * as E from "fp-ts/Either";
+import * as N from "fp-ts/number";
 import * as O from "fp-ts/Option";
 import { pipe } from "fp-ts/function";
 import { describe, expect, test } from "vitest";
 import * as AI from "../../lib/AsyncIterable";
+import * as AIE from "../../lib/AsyncIterableEither";
+import * as AIO from "../../lib/AsyncIterableOption";
 import { getAsyncIteratorNextTask } from "../../lib/AsyncIterableReduce";
 import {
   ControlledSource,
+  eagerSource,
   hops,
   limits,
   pullSource,
   sorted,
+  values,
   withDeadline,
 } from "./support";
 
@@ -189,5 +195,57 @@ describe("concurrent pulls", () => {
 
       await withDeadline(fold);
       expect(sorted(result ?? [])).toStrictEqual(sorted(xs));
+    }));
+});
+
+// MM-1104: the fold reducer defers starting the next pull, because some
+// iterators resolve synchronously. These pin that down across a mix of
+// immediate and delayed pulls, whatever the limit.
+describe("folds over sources that answer immediately", () => {
+  test("toArrayPar, foldMapPar and the AIE and AIO folds agree with Array", () =>
+    hegel.testAsync(async (tc) => {
+      const xs = tc.draw(values, "xs");
+      const limit = tc.draw(limits, "limit");
+      const delays = tc.draw(
+        gs.arrays(gs.integers({ minValue: 0, maxValue: 2 }), {
+          minSize: xs.length,
+          maxSize: xs.length,
+        }),
+        "delays",
+      );
+      const sum = xs.reduce((a, b) => a + b, 0);
+
+      expect(
+        await withDeadline(
+          AI.toArrayPar<number>(limit)(eagerSource(xs, delays))(),
+        ),
+      ).toStrictEqual(xs);
+      expect(
+        await withDeadline(
+          AI.foldMapPar(N.MonoidSum, limit)((n: number) => n)(
+            eagerSource(xs, delays),
+          )(),
+        ),
+      ).toBe(sum);
+      expect(
+        await withDeadline(
+          AIE.toArrayPar<never, number>(limit)(
+            eagerSource(
+              xs.map((n) => E.right(n)),
+              delays,
+            ),
+          )(),
+        ),
+      ).toStrictEqual(E.right(xs));
+      expect(
+        await withDeadline(
+          AIO.toArrayPar<number>(limit)(
+            eagerSource(
+              xs.map((n) => O.some(n)),
+              delays,
+            ),
+          )(),
+        ),
+      ).toStrictEqual(xs);
     }));
 });
