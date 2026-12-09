@@ -64,12 +64,12 @@ Added in v1.0.0
   - [filter](#filter)
   - [filterMap](#filtermap)
 - [folding](#folding)
-  - [toArrayLimited](#toarraylimited)
   - [toArrayPar](#toarraypar)
   - [toArraySeq](#toarrayseq)
-  - [toIterableLimited](#toiterablelimited)
   - [toIterablePar](#toiterablepar)
   - [toIterableSeq](#toiterableseq)
+  - [~~toArrayLimited~~](#toarraylimited)
+  - [~~toIterableLimited~~](#toiterablelimited)
 - [instances](#instances)
   - [Applicative](#applicative)
   - [Apply](#apply)
@@ -559,7 +559,7 @@ Added in v1.0.0
 
 # folding
 
-## toArrayLimited
+## toArrayPar
 
 Collects the `Some` values into an Array, stopping at the first `None`,
 the way the `AsyncIterableEither` folds stop at the first `Left`.
@@ -577,17 +577,7 @@ To skip `None` values and keep going instead, collect with
 **Signature**
 
 ```ts
-export declare function toArrayLimited<A>(limit: number): (fa: AsyncIterableOption<A>) => Task<Array<A>>
-```
-
-Added in v1.0.0
-
-## toArrayPar
-
-**Signature**
-
-```ts
-export declare function toArrayPar<A>(limit: number)
+export declare function toArrayPar<A>(limit: number): (fa: AsyncIterableOption<A>) => Task<Array<A>>
 ```
 
 Added in v1.0.0
@@ -602,21 +592,11 @@ export declare function toArraySeq<A>()
 
 Added in v1.0.0
 
-## toIterableLimited
+## toIterablePar
 
 Collects the `Some` values into an Iterable, stopping at the first `None`,
 the way the `AsyncIterableEither` folds stop at the first `Left`.
-See [`toArrayLimited`](#toarraylimited) for details, including the order.
-
-**Signature**
-
-```ts
-export declare function toIterableLimited<A>(limit: number)
-```
-
-Added in v1.0.0
-
-## toIterablePar
+See [`toArrayPar`](#toarraypar) for details, including the order.
 
 **Signature**
 
@@ -632,6 +612,30 @@ Added in v1.0.0
 
 ```ts
 export declare function toIterableSeq<A>()
+```
+
+Added in v1.0.0
+
+## ~~toArrayLimited~~
+
+Same as [`toArrayPar`](#toarraypar).
+
+**Signature**
+
+```ts
+export declare function toArrayLimited<A>(limit: number)
+```
+
+Added in v1.0.0
+
+## ~~toIterableLimited~~
+
+Same as [`toIterablePar`](#toiterablepar).
+
+**Signature**
+
+```ts
+export declare function toIterableLimited<A>(limit: number)
 ```
 
 Added in v1.0.0

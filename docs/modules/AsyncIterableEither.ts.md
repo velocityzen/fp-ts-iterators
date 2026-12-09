@@ -86,12 +86,12 @@ Added in v1.0.0
   - [filterTaskWithIndex](#filtertaskwithindex)
   - [filterWithIndex](#filterwithindex)
 - [folding](#folding)
-  - [toArrayLimited](#toarraylimited)
   - [toArrayPar](#toarraypar)
   - [toArraySeq](#toarrayseq)
-  - [toIterableLimited](#toiterablelimited)
   - [toIterablePar](#toiterablepar)
   - [toIterableSeq](#toiterableseq)
+  - [~~toArrayLimited~~](#toarraylimited)
+  - [~~toIterableLimited~~](#toiterablelimited)
 - [instances](#instances)
   - [Applicative](#applicative)
   - [Apply](#apply)
@@ -919,7 +919,7 @@ Added in v1.0.0
 
 # folding
 
-## toArrayLimited
+## toArrayPar
 
 Collects the `Right` values into an Array, pulling up to `limit` at a time,
 and stops at the first `Left`.
@@ -932,19 +932,7 @@ source order, or the first `Left`.
 **Signature**
 
 ```ts
-export declare function toArrayLimited<E, A>(
-  limit: number
-): (fa: AsyncIterableEither<E, A>) => TE.TaskEither<E, Array<A>>
-```
-
-Added in v1.0.0
-
-## toArrayPar
-
-**Signature**
-
-```ts
-export declare function toArrayPar<E, A>(limit: number)
+export declare function toArrayPar<E, A>(limit: number): (fa: AsyncIterableEither<E, A>) => TE.TaskEither<E, Array<A>>
 ```
 
 Added in v1.0.0
@@ -959,19 +947,9 @@ export declare function toArraySeq<E, A>()
 
 Added in v1.0.0
 
-## toIterableLimited
+## toIterablePar
 
 the order of the results does not corresponds to the order of async iterator elements
-
-**Signature**
-
-```ts
-export declare function toIterableLimited<E, A>(limit: number)
-```
-
-Added in v1.0.0
-
-## toIterablePar
 
 **Signature**
 
@@ -987,6 +965,30 @@ Added in v1.0.0
 
 ```ts
 export declare function toIterableSeq<E, A>()
+```
+
+Added in v1.0.0
+
+## ~~toArrayLimited~~
+
+Same as [`toArrayPar`](#toarraypar).
+
+**Signature**
+
+```ts
+export declare function toArrayLimited<E, A>(limit: number)
+```
+
+Added in v1.0.0
+
+## ~~toIterableLimited~~
+
+Same as [`toIterablePar`](#toiterablepar).
+
+**Signature**
+
+```ts
+export declare function toIterableLimited<E, A>(limit: number)
 ```
 
 Added in v1.0.0

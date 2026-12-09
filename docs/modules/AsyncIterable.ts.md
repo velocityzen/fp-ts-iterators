@@ -67,12 +67,12 @@ Added in v1.0.0
   - [foldMapPar](#foldmappar)
   - [foldMapSeq](#foldmapseq)
   - [foldMapWithIndexPar](#foldmapwithindexpar)
-  - [toArrayLimited](#toarraylimited)
   - [toArrayPar](#toarraypar)
   - [toArraySeq](#toarrayseq)
-  - [toIterableLimited](#toiterablelimited)
   - [toIterablePar](#toiterablepar)
   - [toIterableSeq](#toiterableseq)
+  - [~~toArrayLimited~~](#toarraylimited)
+  - [~~toIterableLimited~~](#toiterablelimited)
 - [instances](#instances)
   - [Applicative](#applicative)
   - [Apply](#apply)
@@ -685,7 +685,7 @@ export declare const foldMapWithIndexPar: <M>(
 
 Added in v1.0.0
 
-## toArrayLimited
+## toArrayPar
 
 Collects the values into an Array, pulling up to `limit` at a time.
 
@@ -694,16 +694,6 @@ finish in. For a source read directly, or through one-to-one combinators
 such as `map` and `flatMapTask`, that is the source order, the same as
 `toArraySeq`. Combinators that skip or expand elements (`filter`,
 `flatMap`) can hand out elements in a different order under parallel pulls.
-
-**Signature**
-
-```ts
-export declare function toArrayLimited<A>(limit: number)
-```
-
-Added in v1.0.0
-
-## toArrayPar
 
 **Signature**
 
@@ -723,19 +713,9 @@ export declare function toArraySeq<A>()
 
 Added in v1.0.0
 
-## toIterableLimited
+## toIterablePar
 
 the order of results does not corresponds to order of async iterator elements
-
-**Signature**
-
-```ts
-export declare function toIterableLimited<A>(limit: number)
-```
-
-Added in v1.0.0
-
-## toIterablePar
 
 **Signature**
 
@@ -751,6 +731,30 @@ Added in v1.0.0
 
 ```ts
 export declare function toIterableSeq<A>()
+```
+
+Added in v1.0.0
+
+## ~~toArrayLimited~~
+
+Same as [`toArrayPar`](#toarraypar).
+
+**Signature**
+
+```ts
+export declare function toArrayLimited<A>(limit: number)
+```
+
+Added in v1.0.0
+
+## ~~toIterableLimited~~
+
+Same as [`toIterablePar`](#toiterablepar).
+
+**Signature**
+
+```ts
+export declare function toIterableLimited<A>(limit: number)
 ```
 
 Added in v1.0.0
