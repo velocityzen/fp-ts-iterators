@@ -818,8 +818,10 @@ export {
 export const apS = /*#__PURE__*/ apS_(Apply);
 
 /**
- * returns compacted Iterable
- * the order of the results does not corresponds to the order of async iterator elements
+ * Collects the `Some` values into an Iterable, stopping at the first `None`,
+ * the way the `AsyncIterableEither` folds stop at the first `Left`.
+ * See [`toArrayLimited`](#toarraylimited) for details.
+ * The order of the results does not correspond to the order of async iterator elements.
  * @category folding
  * @since 1.0.0
  */
@@ -844,11 +846,22 @@ export function toIterableSeq<A>() {
 }
 
 /**
- *  returns compacted Array
- *  the order of the results does not corresponds to the order of async iterator elements
- *  if you need to keep the order use AsyncIterator version of this function
- *  @category folding
- *  @since 1.0.0
+ * Collects the `Some` values into an Array, stopping at the first `None`,
+ * the way the `AsyncIterableEither` folds stop at the first `Left`.
+ * A `None` (for example an error caught by `tryCatch`) ends the fold, and
+ * nothing after it is pulled.
+ *
+ * With `limit > 1`, values that were already being pulled when the `None`
+ * arrived are still collected.
+ *
+ * To skip `None` values and keep going instead, collect with
+ * `AsyncIterable.toArraySeq()` and apply `Array.compact`.
+ *
+ * The order of the results does not correspond to the order of async iterator elements.
+ * If you need to keep the order use the `AsyncIterable` version of this function.
+ *
+ * @category folding
+ * @since 1.0.0
  */
 export function toArrayLimited<A>(limit: number) {
   return reduceUntilWithIndexLimitedLazy<Option<A>, Array<A>>(

@@ -1,3 +1,4 @@
+import * as A from "fp-ts/Array";
 import * as O from "fp-ts/Option";
 import * as E from "fp-ts/Either";
 import * as T from "fp-ts/Task";
@@ -585,5 +586,38 @@ describe("AsyncIterableEither", () => {
     )();
 
     expect(values).toStrictEqual([O.some(1), O.none, O.some(3)]);
+  });
+});
+
+describe("AsyncIterableOption folds stop at the first None", () => {
+  test.each([
+    ["toArraySeq", AIO.toArraySeq<number>()],
+    ["toArrayPar(1)", AIO.toArrayPar<number>(1)],
+  ])("%s collects up to the None and pulls nothing after it", async (_, fold) => {
+    const source = AI.fromIterable([O.some(1), O.none, O.some(2)]);
+
+    expect(await fold(source)()).toStrictEqual([1]);
+    expect(await AI.toArraySeq<O.Option<number>>()(source)()).toStrictEqual([
+      O.some(2),
+    ]);
+  });
+
+  test("toIterableSeq stops at the None too", async () => {
+    const values = await pipe(
+      AI.fromIterable([O.some(1), O.none, O.some(2)]),
+      AIO.toIterableSeq(),
+    )();
+
+    expect(Array.from(values)).toStrictEqual([1]);
+  });
+
+  test("AsyncIterable.toArraySeq with Array.compact skips None instead", async () => {
+    const values = await pipe(
+      AI.fromIterable([O.some(1), O.none, O.some(2)]),
+      AI.toArraySeq(),
+      T.map(A.compact),
+    )();
+
+    expect(values).toStrictEqual([1, 2]);
   });
 });
