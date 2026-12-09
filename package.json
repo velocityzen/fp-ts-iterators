@@ -12,12 +12,14 @@
     "build:cjs": "tsc --outDir build/cjs --target esnext --module commonjs ",
     "build:esm": "tsc --outDir build/esm --target esnext --module esnext",
     "build:types": "tsc --outDir build/types --target esnext --declaration --emitDeclarationOnly",
-    "compile": "tsc --noEmit",
+    "compile": "tsc -p tsconfig.eslint.json",
     "format": "prettier . --check",
     "compile:watch": "npm run compile -- --watch",
     "lint": "eslint .",
     "release": "npm run test && npm run lint && npm run build && release-it",
     "test": "vitest run",
+    "test:unit": "vitest run --project unit",
+    "test:props": "vitest run --project properties",
     "test:watch": "vitest",
     "test:coverage": "vitest run --coverage"
   },
@@ -47,6 +49,7 @@
   "devDependencies": {
     "@eslint/js": "^10.0.1",
     "@faker-js/faker": "^10.6.0",
+    "@hegeldev/hegel": "0.6.5",
     "@types/node": "^22.20.7",
     "@unsplash/ts-namespace-import-plugin": "^1.0.0",
     "@vitest/coverage-v8": "^5.1.2",

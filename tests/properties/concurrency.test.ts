@@ -1,0 +1,199 @@
+import * as hegel from "@hegeldev/hegel";
+import * as gs from "@hegeldev/hegel/generators";
+import * as O from "fp-ts/Option";
+import { pipe } from "fp-ts/function";
+import { describe, expect, test } from "vitest";
+import * as AI from "../../lib/AsyncIterable";
+import { getAsyncIteratorNextTask } from "../../lib/AsyncIterableReduce";
+import {
+  ControlledSource,
+  hops,
+  limits,
+  pullSource,
+  sorted,
+  withDeadline,
+} from "./support";
+
+// Property 6 of MM-1101: under any interleaving of concurrent pulls and any
+// order in which the source answers them, a combinator delivers each expected
+// value exactly once and then ends.
+
+interface Pull {
+  settled: boolean;
+  value?: O.Option<number>;
+  error?: unknown;
+}
+
+interface PullState {
+  source: ControlledSource<number>;
+  output: AsyncIterable<number>;
+  expected: Array<number>;
+  pulls: Array<Pull>;
+  delivered: Array<number>;
+}
+
+const combinators = {
+  map: {
+    apply: AI.map((n: number) => n * 2),
+    model: (xs: Array<number>) => xs.map((n) => n * 2),
+  },
+  filter: {
+    apply: AI.filter((n: number) => n % 2 === 0),
+    model: (xs: Array<number>) => xs.filter((n) => n % 2 === 0),
+  },
+  flatMap: {
+    apply: AI.flatMap((n: number) =>
+      pullSource(Array.from({ length: n % 3 }, (_, i) => n * 10 + i)),
+    ),
+    model: (xs: Array<number>) =>
+      xs.flatMap((n) => Array.from({ length: n % 3 }, (_, i) => n * 10 + i)),
+  },
+};
+
+function startPull(state: PullState): void {
+  const pull: Pull = { settled: false };
+  state.pulls.push(pull);
+
+  getAsyncIteratorNextTask(state.output)().then(
+    (value) => {
+      pull.settled = true;
+      pull.value = value;
+      if (O.isSome(value)) {
+        state.delivered.push(value.value);
+      }
+    },
+    (error: unknown) => {
+      pull.settled = true;
+      pull.error = error;
+    },
+  );
+}
+
+// Answer everything and keep pulling until the most recent pull reports the
+// end and nothing is left in flight.
+async function drain(state: PullState): Promise<void> {
+  for (let round = 0; round < 500; round++) {
+    state.source.releaseAll();
+    await hops(2);
+
+    if (state.pulls.every((pull) => pull.settled)) {
+      const last = state.pulls.at(-1);
+      if (last?.value && O.isNone(last.value)) {
+        return;
+      }
+      startPull(state);
+    }
+  }
+
+  throw new Error("the output never reported its end");
+}
+
+const machine: hegel.stateful.StateMachine<PullState> = {
+  rules: {
+    pull: (_, state) => {
+      startPull(state);
+    },
+    answerOnePull: async (tc, state) => {
+      tc.assume(state.source.waiting.length > 0);
+      const position = tc.draw(
+        gs.integers({
+          minValue: 0,
+          maxValue: state.source.waiting.length - 1,
+        }),
+        "position",
+      );
+      state.source.release(position);
+      await hops(1);
+    },
+    wait: async () => {
+      await hops(2);
+    },
+  },
+  invariants: {
+    noErrors: (_, state) => {
+      const failed = state.pulls.find((pull) => pull.error !== undefined);
+      if (failed) {
+        throw failed.error;
+      }
+    },
+    deliversOnlyExpectedValues: (_, state) => {
+      const remaining = [...state.expected];
+      for (const value of state.delivered) {
+        const index = remaining.indexOf(value);
+        if (index === -1) {
+          throw new Error(
+            `delivered ${value}, which is unexpected or a duplicate`,
+          );
+        }
+        remaining.splice(index, 1);
+      }
+    },
+  },
+};
+
+function deliversEveryValueOnce(name: keyof typeof combinators) {
+  return hegel.testAsync(async (tc) => {
+    const count = tc.draw(gs.integers({ minValue: 1, maxValue: 6 }), "n");
+    const xs = Array.from({ length: count }, (_, i) => i + 1);
+    const source = new ControlledSource(xs);
+    const { apply, model } = combinators[name];
+    const state: PullState = {
+      source,
+      output: apply(source),
+      expected: model(xs),
+      pulls: [],
+      delivered: [],
+    };
+
+    await hegel.stateful.runAsync(tc, machine, state, { stepCount: 30 });
+    await withDeadline(drain(state), 2000);
+
+    expect(sorted(state.delivered)).toStrictEqual(sorted(state.expected));
+  });
+}
+
+describe("concurrent pulls", () => {
+  test.each(["map", "filter"] as const)(
+    "%s delivers every value exactly once",
+    (name) => deliversEveryValueOnce(name),
+  );
+
+  // MM-1113: with two pulls outstanding at the end of a flatMap output, the
+  // second only settles once a later pull starts. Shrunk counterexample: one
+  // element, two pulls, then the source answers everything. Flip to `test`
+  // when MM-1113 is fixed.
+  test.fails("flatMap delivers every value exactly once (MM-1113)", () =>
+    deliversEveryValueOnce("flatMap"),
+  );
+
+  test("toArrayPar collects every value, whatever order pulls finish in", () =>
+    hegel.testAsync(async (tc) => {
+      const count = tc.draw(gs.integers({ minValue: 0, maxValue: 6 }), "n");
+      const xs = Array.from({ length: count }, (_, i) => i + 1);
+      const limit = tc.draw(limits, "limit");
+      const source = new ControlledSource(xs);
+
+      let result: Array<number> | undefined;
+      const fold = pipe(source, AI.toArrayPar(limit))().then((out) => {
+        result = out;
+      });
+
+      for (let step = 0; result === undefined && step < 200; step++) {
+        if (source.waiting.length > 0) {
+          source.release(
+            tc.draw(
+              gs.integers({
+                minValue: 0,
+                maxValue: source.waiting.length - 1,
+              }),
+              "position",
+            ),
+          );
+        }
+        await hops(1);
+      }
+
+      await withDeadline(fold);
+      expect(sorted(result ?? [])).toStrictEqual(sorted(xs));
+    }));
+});

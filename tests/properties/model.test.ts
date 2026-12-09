@@ -1,0 +1,281 @@
+import * as hegel from "@hegeldev/hegel";
+import * as gs from "@hegeldev/hegel/generators";
+import * as E from "fp-ts/Either";
+import * as N from "fp-ts/number";
+import * as O from "fp-ts/Option";
+import { pipe } from "fp-ts/function";
+import { describe, expect, test } from "vitest";
+import * as AI from "../../lib/AsyncIterable";
+import * as AIE from "../../lib/AsyncIterableEither";
+import * as AIO from "../../lib/AsyncIterableOption";
+import {
+  delaysFor,
+  drawExpansion,
+  drawFunction,
+  drawPredicate,
+  limits,
+  nonEmptyValues,
+  pullSource,
+  sorted,
+  values,
+  withDeadline,
+} from "./support";
+
+// Property 1 of MM-1101: every combinator agrees with its Array equivalent.
+
+describe("AsyncIterable agrees with Array", () => {
+  test("map", () =>
+    hegel.testAsync(async (tc) => {
+      const xs = tc.draw(values, "xs");
+      const f = drawFunction(tc);
+      const source = pullSource(xs, delaysFor(tc, xs.length));
+
+      const out = await withDeadline(
+        pipe(source, AI.map(f), AI.toArraySeq())(),
+      );
+
+      expect(out).toStrictEqual(xs.map(f));
+    }));
+
+  test("mapWithIndex", () =>
+    hegel.testAsync(async (tc) => {
+      const xs = tc.draw(values, "xs");
+      const f = (i: number, a: number) => i * 100 + a;
+      const source = pullSource(xs, delaysFor(tc, xs.length));
+
+      const out = await withDeadline(
+        pipe(source, AI.mapWithIndex(f), AI.toArraySeq())(),
+      );
+
+      expect(out).toStrictEqual(xs.map((a, i) => f(i, a)));
+    }));
+
+  test("filter", () =>
+    hegel.testAsync(async (tc) => {
+      const xs = tc.draw(values, "xs");
+      const p = drawPredicate(tc);
+      const source = pullSource(xs, delaysFor(tc, xs.length));
+
+      const out = await withDeadline(
+        pipe(source, AI.filter(p), AI.toArraySeq())(),
+      );
+
+      expect(out).toStrictEqual(xs.filter(p));
+    }));
+
+  test("filterMap", () =>
+    hegel.testAsync(async (tc) => {
+      const xs = tc.draw(values, "xs");
+      const p = drawPredicate(tc);
+      const f = drawFunction(tc);
+      const source = pullSource(xs, delaysFor(tc, xs.length));
+
+      const out = await withDeadline(
+        pipe(
+          source,
+          AI.filterMap((a: number) => (p(a) ? O.some(f(a)) : O.none)),
+          AI.toArraySeq(),
+        )(),
+      );
+
+      expect(out).toStrictEqual(xs.filter(p).map(f));
+    }));
+
+  test("flatMap", () =>
+    hegel.testAsync(async (tc) => {
+      const xs = tc.draw(nonEmptyValues, "xs");
+      const g = drawExpansion(tc);
+      const source = pullSource(xs, delaysFor(tc, xs.length));
+
+      const out = await withDeadline(
+        pipe(
+          source,
+          AI.flatMap((a: number) => pullSource(g(a))),
+          AI.toArraySeq(),
+        )(),
+      );
+
+      expect(out).toStrictEqual(xs.flatMap(g));
+    }));
+
+  test("flatMapIterable", () =>
+    hegel.testAsync(async (tc) => {
+      const xs = tc.draw(nonEmptyValues, "xs");
+      const g = drawExpansion(tc);
+      const source = pullSource(xs, delaysFor(tc, xs.length));
+
+      const out = await withDeadline(
+        pipe(source, AI.flatMapIterable(g), AI.toArraySeq())(),
+      );
+
+      expect(out).toStrictEqual(xs.flatMap(g));
+    }));
+
+  test("uniq", () =>
+    hegel.testAsync(async (tc) => {
+      const xs = tc.draw(values, "xs");
+      const source = pullSource(xs, delaysFor(tc, xs.length));
+
+      const out = await withDeadline(
+        pipe(source, AI.uniq(N.Eq), AI.toArraySeq())(),
+      );
+
+      expect(out).toStrictEqual([...new Set(xs)]);
+    }));
+
+  test("foldMapPar", () =>
+    hegel.testAsync(async (tc) => {
+      const xs = tc.draw(values, "xs");
+      const f = drawFunction(tc);
+      const limit = tc.draw(limits, "limit");
+      const source = pullSource(xs, delaysFor(tc, xs.length));
+
+      const out = await withDeadline(
+        pipe(source, AI.foldMapPar(N.MonoidSum, limit)(f))(),
+      );
+
+      expect(out).toBe(xs.map(f).reduce((a, b) => a + b, 0));
+    }));
+});
+
+describe("parallel folds collect every element", () => {
+  test("toArrayPar, ignoring order", () =>
+    hegel.testAsync(async (tc) => {
+      const xs = tc.draw(values, "xs");
+      const limit = tc.draw(limits, "limit");
+      const source = pullSource(xs, delaysFor(tc, xs.length));
+
+      const out = await withDeadline(pipe(source, AI.toArrayPar(limit))());
+
+      expect(sorted(out)).toStrictEqual(sorted(xs));
+    }));
+
+  test("filter under toArrayPar, ignoring order", () =>
+    hegel.testAsync(async (tc) => {
+      const xs = tc.draw(values, "xs");
+      const p = drawPredicate(tc);
+      const limit = tc.draw(limits, "limit");
+      const source = pullSource(xs, delaysFor(tc, xs.length));
+
+      const out = await withDeadline(
+        pipe(source, AI.filter(p), AI.toArrayPar(limit))(),
+      );
+
+      expect(sorted(out)).toStrictEqual(sorted(xs.filter(p)));
+    }));
+
+  test("flatMap under toArrayPar, ignoring order", () =>
+    hegel.testAsync(async (tc) => {
+      const xs = tc.draw(nonEmptyValues, "xs");
+      const g = drawExpansion(tc);
+      const limit = tc.draw(limits, "limit");
+      const source = pullSource(xs, delaysFor(tc, xs.length));
+
+      const out = await withDeadline(
+        pipe(
+          source,
+          AI.flatMap((a: number) => pullSource(g(a))),
+          AI.toArrayPar(limit),
+        )(),
+      );
+
+      expect(sorted(out)).toStrictEqual(sorted(xs.flatMap(g)));
+    }));
+
+  // MM-1098: toArrayPar is documented as order-preserving but returns
+  // completion order. Flip to `test` when that ticket is fixed.
+  // MM-1111: flatMap, and everything built on it, never settles on an empty
+  // source. The flatMap properties above draw non-empty sources until then.
+  // Flip to `test` and drop `nonEmptyValues` there when MM-1111 is fixed.
+  test.fails.each([
+    ["flatMap", AI.flatMap((a: number) => AI.of(a))],
+    ["flatMapIterable", AI.flatMapIterable((a: number) => [a])],
+    ["tap", AI.tap((a: number) => AI.of(a))],
+  ] as const)("%s over an empty source settles (MM-1111)", async (_, f) => {
+    const out = await withDeadline(
+      pipe(pullSource<number>([]), f, AI.toArraySeq())(),
+    );
+
+    expect(out).toStrictEqual([]);
+  });
+
+  test.fails("toArrayPar keeps source order (MM-1098)", () =>
+    hegel.testAsync(async (tc) => {
+      const xs = tc.draw(values, "xs");
+      const limit = tc.draw(limits, "limit");
+      const source = pullSource(xs, delaysFor(tc, xs.length));
+
+      const out = await withDeadline(pipe(source, AI.toArrayPar(limit))());
+
+      expect(out).toStrictEqual(xs);
+    }),
+  );
+});
+
+describe("AsyncIterableEither stops at the first Left", () => {
+  test("map then toArraySeq", () =>
+    hegel.testAsync(async (tc) => {
+      const xs = tc.draw(values, "xs");
+      const lefts = tc.draw(
+        gs.arrays(gs.booleans(), { minSize: xs.length, maxSize: xs.length }),
+        "lefts",
+      );
+      const f = drawFunction(tc);
+      const items = xs.map((n, i): E.Either<string, number> =>
+        lefts[i] ? E.left(`e${i}`) : E.right(n),
+      );
+      const source = pullSource(items, delaysFor(tc, items.length));
+
+      const out = await withDeadline(
+        pipe(source, AIE.map(f), AIE.toArraySeq())(),
+      );
+
+      const firstLeft = items.find(E.isLeft);
+      expect(out).toStrictEqual(firstLeft ?? E.right(xs.map(f)));
+    }));
+
+  test("toArrayPar returns one of the Lefts, or every Right", () =>
+    hegel.testAsync(async (tc) => {
+      const xs = tc.draw(values, "xs");
+      const lefts = tc.draw(
+        gs.arrays(gs.booleans(), { minSize: xs.length, maxSize: xs.length }),
+        "lefts",
+      );
+      const limit = tc.draw(limits, "limit");
+      const items = xs.map((n, i): E.Either<string, number> =>
+        lefts[i] ? E.left(`e${i}`) : E.right(n),
+      );
+      const source = pullSource(items, delaysFor(tc, items.length));
+
+      const out = await withDeadline(pipe(source, AIE.toArrayPar(limit))());
+
+      if (items.some(E.isLeft)) {
+        expect(items.filter(E.isLeft)).toContainEqual(out);
+      } else {
+        expect(E.map(sorted)(out)).toStrictEqual(E.right(sorted(xs)));
+      }
+    }));
+});
+
+describe("AsyncIterableOption stops at the first None", () => {
+  test("map then toArraySeq", () =>
+    hegel.testAsync(async (tc) => {
+      const xs = tc.draw(values, "xs");
+      const nones = tc.draw(
+        gs.arrays(gs.booleans(), { minSize: xs.length, maxSize: xs.length }),
+        "nones",
+      );
+      const f = drawFunction(tc);
+      const items = xs.map((n, i) => (nones[i] ? O.none : O.some(n)));
+      const source = pullSource(items, delaysFor(tc, items.length));
+
+      const out = await withDeadline(
+        pipe(source, AIO.map(f), AIO.toArraySeq())(),
+      );
+
+      const end = items.findIndex(O.isNone);
+      expect(out).toStrictEqual(
+        xs.slice(0, end === -1 ? xs.length : end).map(f),
+      );
+    }));
+});
