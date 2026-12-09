@@ -18,6 +18,19 @@ export function getAsyncIteratorNextTask<A>(
 }
 
 /**
+ * Throws a `RangeError` unless `limit` is a positive integer.
+ * `Infinity` is rejected too: the end of a pulled source is only known
+ * once a pull returns, so an unbounded limit would keep starting pulls.
+ */
+export function assertLimit(limit: number): void {
+  if (!Number.isSafeInteger(limit) || limit < 1) {
+    throw new RangeError(
+      `limit must be a positive integer, got ${String(limit)}`,
+    );
+  }
+}
+
+/**
  * Same as `reduceUntilWithIndexLimited`, but `b` is called once per run,
  * so a reducer that mutates its accumulator never sees a previous run's result.
  */
@@ -27,6 +40,8 @@ export function reduceUntilWithIndexLimitedLazy<A, B>(
   b: LazyArg<B>,
   f: (i: number, b: B, a: A) => B,
 ): (iterable: AsyncIterable<A>) => T.Task<B> {
+  assertLimit(limit);
+
   return (iterable) => () =>
     new Promise((resolve, reject) => {
       let running = 0;
@@ -39,7 +54,7 @@ export function reduceUntilWithIndexLimitedLazy<A, B>(
       function run() {
         if (
           isDone || // we done
-          running === limit // the tasks queue is saturated
+          running >= limit // the tasks queue is saturated
         ) {
           return;
         }

@@ -18,7 +18,8 @@ export function getAsyncIteratorNextTask<A>(
 /**
  * generic async iterable reducer.
  *
- * - limit: how many values pull in parallel.
+ * - limit: how many values pull in parallel. A positive integer; anything else
+ *   (0, negative, fractional, NaN or Infinity) throws a RangeError.
  * - until: predicate if the function should keep pulling values from the iterator
  * - b: reducer accumulator initial value. Every run starts from this same value,
  *   so `f` must not mutate it.
