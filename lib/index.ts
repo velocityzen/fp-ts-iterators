@@ -8,10 +8,6 @@ import * as AsyncIterableReduce_ from "./AsyncIterableReduce.js";
  * @since 1.0.0
  */
 export * as Iterable from "./Iterable.js";
-/**
- * @since 1.0.0
- */
-export * as Generator from "./Generator.js";
 
 /**
  * @since 1.0.0
@@ -27,11 +23,6 @@ export * as AsyncIterableEither from "./AsyncIterableEither.js";
  * @since 1.0.0
  */
 export * as AsyncIterableOption from "./AsyncIterableOption.js";
-
-/**
- * @since 1.0.0
- */
-export * as AsyncGenerator from "./AsyncGenerator.js";
 
 /**
  * @since 1.0.0

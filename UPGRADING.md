@@ -1,7 +1,8 @@
 # Upgrading from 0.6 to 1.0
 
-1.0.0 keeps every export of 0.6.5, so most code compiles and runs as it is.
-What changed is behaviour:
+1.0.0 removes the `Generator` and `AsyncGenerator` modules and keeps every
+other export of 0.6.5, so most code compiles and runs as it is. What changed
+is behaviour:
 
 - how library iterables meet `for await` and standard async iterables;
 - the order of `ap` and of `flatMap` under parallel folds;
@@ -25,16 +26,17 @@ const delay = (ms: number) => () =>
 ## Checklist
 
 1. Run on Node.js 22 or later.
-2. `for await` over a library iterable: wrap it in `AI.toAsyncGenerator`.
-3. Node streams, async generator objects and other libraries' async iterables:
+2. Replace the `Generator` and `AsyncGenerator` functions (see below).
+3. `for await` over a library iterable: wrap it in `AI.toAsyncGenerator`.
+4. Node streams, async generator objects and other libraries' async iterables:
    bring them in with `AI.fromAsyncIterable`.
-4. `ap`, `apS`, `apFirst` and `apSecond` now apply the functions first.
-5. `flatMap` under a `*Par` fold: add `{ keepOrder: true }` if you need source
+5. `ap`, `apS`, `apFirst` and `apSecond` now apply the functions first.
+6. `flatMap` under a `*Par` fold: add `{ keepOrder: true }` if you need source
    order.
-6. `*WithIndex` combinators under parallel pulls, and the indexed filters of
+7. `*WithIndex` combinators under parallel pulls, and the indexed filters of
    `AsyncIterableEither`, count differently.
-7. A `*Par` fold's `limit` must be a positive integer.
-8. Replace the deprecated names before 2.0.0.
+8. A `*Par` fold's `limit` must be a positive integer.
+9. Replace the deprecated names before 2.0.0.
 
 ## Requirements
 
@@ -44,6 +46,23 @@ const delay = (ms: number) => () =>
   need `moduleResolution` set to `node16`, `nodenext` or `bundler`. With the
   older `node` (`node10`) setting, import from the package root:
   `import { AsyncIterable as AI } from "fp-ts-iterators"`.
+
+## `Generator` and `AsyncGenerator` are gone
+
+The two modules held five conversion helpers. Generators are iterables, so
+every `Iterable` function takes one as it is, and `AsyncIterable` covers the
+rest:
+
+| 0.6                                    | 1.0                                               |
+| -------------------------------------- | ------------------------------------------------- |
+| `Generator.fromIterable(xs)`           | `xs[Symbol.iterator]()`, or pass `xs` itself      |
+| `AsyncGenerator.fromIterable(xs)`      | `AI.fromIterable(xs)`                             |
+| `AsyncGenerator.fromLazyArg(f)`        | `AI.fromLazyArg(f)`                               |
+| `AsyncGenerator.fromTask(t)`           | `AI.fromTask(t)`                                  |
+| `AsyncGenerator.fromAsyncIterable(fa)` | `AI.toAsyncGenerator(fa)`, for a library iterable |
+
+The `AI` functions give an iterable a pipeline can pull. Where code needs a
+standard `AsyncGenerator`, wrap the result in `AI.toAsyncGenerator`.
 
 ## `for await` needs `toAsyncGenerator`
 
@@ -259,9 +278,8 @@ pull that brings a value starts up to two more. In 0.6.5,
 `package.json` now has an `exports` map. These paths resolve:
 
 - `fp-ts-iterators`;
-- `fp-ts-iterators/<Module>`, for `AsyncGenerator`, `AsyncIterable`,
-  `AsyncIterableEither`, `AsyncIterableOption`, `AsyncIterableReduce`,
-  `Generator` and `Iterable`;
+- `fp-ts-iterators/<Module>`, for `AsyncIterable`, `AsyncIterableEither`,
+  `AsyncIterableOption`, `AsyncIterableReduce` and `Iterable`;
 - `fp-ts-iterators/build/...`, the deep paths 0.6 had, with or without `.js`.
 
 In Node, `import` now loads the ES module build. 0.6.5 had no `exports`, so it

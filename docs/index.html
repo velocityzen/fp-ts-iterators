@@ -20,15 +20,17 @@
 <nav class="topbar-links"><a class="topbar-link" href="https://velocityzen.github.io/fp-ts-iterators/">Homepage</a><button class="icon-button theme-toggle" type="button" aria-label="Toggle color theme" title="Toggle color theme"></button></nav>
 </header>
 <div class="layout">
-<aside class="sidebar"><nav class="sidebar-nav" aria-label="Modules"><a class="nav-link" href="index.html" aria-current="page">Home</a><a class="nav-link" href="modules/index.html">Modules</a><ul class="module-list"><li><a href="modules/AsyncGenerator.ts.html">AsyncGenerator</a></li><li><a href="modules/AsyncIterable.ts.html">AsyncIterable</a></li><li><a href="modules/AsyncIterableEither.ts.html">AsyncIterableEither</a></li><li><a href="modules/AsyncIterableOption.ts.html">AsyncIterableOption</a></li><li><a href="modules/AsyncIterableReduce.ts.html">AsyncIterableReduce</a></li><li><a href="modules/Generator.ts.html">Generator</a></li><li><a href="modules/index.ts.html">index</a></li><li><a href="modules/Iterable.ts.html">Iterable</a></li></ul></nav></aside>
+<aside class="sidebar"><nav class="sidebar-nav" aria-label="Modules"><a class="nav-link" href="index.html" aria-current="page">Home</a><a class="nav-link" href="modules/index.html">Modules</a><ul class="module-list"><li><a href="modules/AsyncIterable.ts.html">AsyncIterable</a></li><li><a href="modules/AsyncIterableEither.ts.html">AsyncIterableEither</a></li><li><a href="modules/AsyncIterableOption.ts.html">AsyncIterableOption</a></li><li><a href="modules/AsyncIterableReduce.ts.html">AsyncIterableReduce</a></li><li><a href="modules/index.ts.html">index</a></li><li><a href="modules/Iterable.ts.html">Iterable</a></li></ul></nav></aside>
 <main id="content" class="content"><div class="prose"><h1 id="asynciterable-and-iterable-with-fp-ts">AsyncIterable and Iterable with fp-ts</h1>
 <p><a href="https://www.npmjs.com/package/fp-ts-iterators"><img src="https://img.shields.io/npm/v/fp-ts-iterators.svg?style=flat-square" alt="NPM Version"></a>
 <a href="https://www.npmjs.com/package/fp-ts-iterators"><img src="https://img.shields.io/npm/dt/fp-ts-iterators.svg?style=flat-square" alt="NPM Downloads"></a></p>
 <p><a href="https://gcanti.github.io/fp-ts">fp-ts</a> instances and combinators for
-<code>Iterable</code>, <code>Generator</code>, <code>AsyncIterable</code> and <code>AsyncGenerator</code>, with <code>Either</code>
-and <code>Option</code> streams and folds that pull several elements at once.</p>
+<code>Iterable</code> and <code>AsyncIterable</code>, with <code>Either</code> and <code>Option</code> streams and folds
+that pull several elements at once. Generators are iterables, so every
+function takes them as they are.</p>
 <p><strong>Upgrading from 0.6?</strong> 1.0.0 changes how async iterables meet <code>for await</code>,
-how parallel folds order their results and how indices are counted. The
+how parallel folds order their results and how indices are counted, and it
+removes the <code>Generator</code> and <code>AsyncGenerator</code> modules. The
 <a href="https://github.com/velocityzen/fp-ts-iterators/blob/main/UPGRADING.md">upgrade guide</a>
 lists every change and what to do about it.</p>
 <h2 id="installation">Installation</h2>
@@ -45,11 +47,9 @@ lists every change and what to do about it.</p>
 <thead><tr><th>Module</th><th></th></tr></thead>
 <tbody>
 <tr><td><a href="https://velocityzen.github.io/fp-ts-iterators/modules/Iterable.ts.html"><code>Iterable</code></a></td><td>Lazy combinators over <code>Iterable</code>.</td></tr>
-<tr><td><a href="https://velocityzen.github.io/fp-ts-iterators/modules/Generator.ts.html"><code>Generator</code></a></td><td>The same over <code>Generator</code>.</td></tr>
 <tr><td><a href="https://velocityzen.github.io/fp-ts-iterators/modules/AsyncIterable.ts.html"><code>AsyncIterable</code></a></td><td>Async streams that can be pulled in parallel, and the folds that run them.</td></tr>
 <tr><td><a href="https://velocityzen.github.io/fp-ts-iterators/modules/AsyncIterableEither.ts.html"><code>AsyncIterableEither</code></a></td><td>Streams of <code>Either&lt;E, A&gt;</code>: elements that can fail, and folds that stop at a <code>Left</code>.</td></tr>
 <tr><td><a href="https://velocityzen.github.io/fp-ts-iterators/modules/AsyncIterableOption.ts.html"><code>AsyncIterableOption</code></a></td><td>Streams of <code>Option&lt;A&gt;</code>, and folds that stop at a <code>None</code>.</td></tr>
-<tr><td><a href="https://velocityzen.github.io/fp-ts-iterators/modules/AsyncGenerator.ts.html"><code>AsyncGenerator</code></a></td><td>Combinators over <code>AsyncGenerator</code>.</td></tr>
 <tr><td><a href="https://velocityzen.github.io/fp-ts-iterators/modules/AsyncIterableReduce.ts.html"><code>AsyncIterableReduce</code></a></td><td>The reducer the folds are built on, for folds the modules don&#39;t offer.</td></tr>
 </tbody>
 </table></div>

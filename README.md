@@ -4,11 +4,13 @@
 [![NPM Downloads](https://img.shields.io/npm/dt/fp-ts-iterators.svg?style=flat-square)](https://www.npmjs.com/package/fp-ts-iterators)
 
 [fp-ts](https://gcanti.github.io/fp-ts) instances and combinators for
-`Iterable`, `Generator`, `AsyncIterable` and `AsyncGenerator`, with `Either`
-and `Option` streams and folds that pull several elements at once.
+`Iterable` and `AsyncIterable`, with `Either` and `Option` streams and folds
+that pull several elements at once. Generators are iterables, so every
+function takes them as they are.
 
 **Upgrading from 0.6?** 1.0.0 changes how async iterables meet `for await`,
-how parallel folds order their results and how indices are counted. The
+how parallel folds order their results and how indices are counted, and it
+removes the `Generator` and `AsyncGenerator` modules. The
 [upgrade guide](https://github.com/velocityzen/fp-ts-iterators/blob/main/UPGRADING.md)
 lists every change and what to do about it.
 
@@ -36,11 +38,9 @@ Module paths such as `fp-ts-iterators/AsyncIterableEither` need TypeScript's
 | Module                                                                                                     |                                                                                     |
 | ---------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------- |
 | [`Iterable`](https://velocityzen.github.io/fp-ts-iterators/modules/Iterable.ts.html)                       | Lazy combinators over `Iterable`.                                                   |
-| [`Generator`](https://velocityzen.github.io/fp-ts-iterators/modules/Generator.ts.html)                     | The same over `Generator`.                                                          |
 | [`AsyncIterable`](https://velocityzen.github.io/fp-ts-iterators/modules/AsyncIterable.ts.html)             | Async streams that can be pulled in parallel, and the folds that run them.          |
 | [`AsyncIterableEither`](https://velocityzen.github.io/fp-ts-iterators/modules/AsyncIterableEither.ts.html) | Streams of `Either<E, A>`: elements that can fail, and folds that stop at a `Left`. |
 | [`AsyncIterableOption`](https://velocityzen.github.io/fp-ts-iterators/modules/AsyncIterableOption.ts.html) | Streams of `Option<A>`, and folds that stop at a `None`.                            |
-| [`AsyncGenerator`](https://velocityzen.github.io/fp-ts-iterators/modules/AsyncGenerator.ts.html)           | Combinators over `AsyncGenerator`.                                                  |
 | [`AsyncIterableReduce`](https://velocityzen.github.io/fp-ts-iterators/modules/AsyncIterableReduce.ts.html) | The reducer the folds are built on, for folds the modules don't offer.              |
 
 # How the iterables behave

@@ -17,16 +17,6 @@
         "default": "./build/cjs/index.js"
       }
     },
-    "./AsyncGenerator": {
-      "import": {
-        "types": "./build/esm/AsyncGenerator.d.ts",
-        "default": "./build/esm/AsyncGenerator.js"
-      },
-      "require": {
-        "types": "./build/cjs/AsyncGenerator.d.ts",
-        "default": "./build/cjs/AsyncGenerator.js"
-      }
-    },
     "./AsyncIterable": {
       "import": {
         "types": "./build/esm/AsyncIterable.d.ts",
@@ -65,16 +55,6 @@
       "require": {
         "types": "./build/cjs/AsyncIterableReduce.d.ts",
         "default": "./build/cjs/AsyncIterableReduce.js"
-      }
-    },
-    "./Generator": {
-      "import": {
-        "types": "./build/esm/Generator.d.ts",
-        "default": "./build/esm/Generator.js"
-      },
-      "require": {
-        "types": "./build/cjs/Generator.d.ts",
-        "default": "./build/cjs/Generator.js"
       }
     },
     "./Iterable": {

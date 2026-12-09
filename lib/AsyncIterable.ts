@@ -46,7 +46,6 @@ import {
   identity,
   pipe,
 } from "fp-ts/lib/function.js";
-import * as G from "./Generator.js";
 import {
   getAsyncIteratorNextTask,
   collect,
@@ -179,7 +178,7 @@ export const unfoldTask = <A, B>(
  */
 export const fromIterable: <A>(fa: Iterable<A>) => AsyncIterable<A> = (fa) =>
   restartable(() => {
-    const iterator = G.fromIterable(fa);
+    const iterator = fa[Symbol.iterator]();
     return fromPull(async () => {
       const next = iterator.next();
       return next.done === true ? O.none : O.some(next.value);

@@ -5,12 +5,10 @@ import { createRequire } from "node:module";
 const require = createRequire(import.meta.url);
 const entries = [
   "fp-ts-iterators",
-  "fp-ts-iterators/AsyncGenerator",
   "fp-ts-iterators/AsyncIterable",
   "fp-ts-iterators/AsyncIterableEither",
   "fp-ts-iterators/AsyncIterableOption",
   "fp-ts-iterators/AsyncIterableReduce",
-  "fp-ts-iterators/Generator",
   "fp-ts-iterators/Iterable",
   "fp-ts-iterators/build/cjs/AsyncIterable",
 ];
