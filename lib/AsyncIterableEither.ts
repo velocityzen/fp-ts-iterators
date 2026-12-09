@@ -68,7 +68,7 @@ import {
   mapError as mapError_,
   tapError as tapError_,
 } from "./internalEither.js";
-import { pullEach } from "./internalPull.js";
+import { pullFilterMap } from "./internalPull.js";
 import { restart } from "./internalRestart.js";
 
 /**
@@ -922,32 +922,17 @@ export const filterTaskEitherWithIndex: {
   ): (fa: AsyncIterableEither<E, A>) => AsyncIterableEither<E, A>;
 } =
   <E, A>(predicateWithIndex: PredicateTaskEitherWithIndex<number, E, A>) =>
-  (fa: AsyncIterableEither<E, A>) => {
-    const source = restart(fa);
-
-    let i = 0;
-
-    async function* next(): AsyncGenerator<E.Either<E, A>> {
-      // the element's position in the source: this read starts now
-      const index = i++;
-      for await (const a of source) {
-        if (E.isLeft(a)) {
-          yield a;
-        } else {
-          const predicateEither = await predicateWithIndex(index, a.right)();
-          if (E.isLeft(predicateEither)) {
-            yield predicateEither;
-          } else if (predicateEither.right) {
-            yield a;
-          } else {
-            yield* next();
-          }
-        }
+  (fa: AsyncIterableEither<E, A>) =>
+    pullFilterMap(fa, async (index, a): Promise<O.Option<E.Either<E, A>>> => {
+      if (E.isLeft(a)) {
+        return O.some(a);
       }
-    }
-
-    return pullEach(next);
-  };
+      const keep = await predicateWithIndex(index, a.right)();
+      if (E.isLeft(keep)) {
+        return O.some(keep);
+      }
+      return keep.right ? O.some(a) : O.none;
+    });
 
 /**
  * @category filtering
@@ -982,30 +967,10 @@ export const filterTaskEither: {
  */
 export const filterMapWithIndex =
   <E, A, B>(f: (i: number, a: A) => O.Option<B>) =>
-  (fa: AsyncIterableEither<E, A>): AsyncIterableEither<E, B> => {
-    const source = restart(fa);
-
-    let i = 0;
-
-    async function* next(): AsyncGenerator<E.Either<E, B>> {
-      // the element's position in the source: this read starts now
-      const index = i++;
-      for await (const a of source) {
-        if (E.isLeft(a)) {
-          yield a;
-        } else {
-          const optionB = f(index, a.right);
-          if (O.isSome(optionB)) {
-            yield E.right(optionB.value);
-          } else {
-            yield* next();
-          }
-        }
-      }
-    }
-
-    return pullEach(next);
-  };
+  (fa: AsyncIterableEither<E, A>): AsyncIterableEither<E, B> =>
+    pullFilterMap(fa, (index, a): O.Option<E.Either<E, B>> =>
+      E.isLeft(a) ? O.some(a) : pipe(f(index, a.right), O.map(E.right)),
+    );
 
 /**
  * @category filtering
@@ -1023,30 +988,10 @@ export const filterMap = <E, A, B>(f: (a: A) => O.Option<B>) =>
  */
 export const filterMapTaskWithIndex =
   <E, A, B>(f: (i: number, a: A) => T.Task<O.Option<B>>) =>
-  (fa: AsyncIterableEither<E, A>): AsyncIterableEither<E, B> => {
-    const source = restart(fa);
-
-    let i = 0;
-
-    async function* next(): AsyncGenerator<E.Either<E, B>> {
-      // the element's position in the source: this read starts now
-      const index = i++;
-      for await (const a of source) {
-        if (E.isLeft(a)) {
-          yield a;
-        } else {
-          const optionB = await f(index, a.right)();
-          if (O.isSome(optionB)) {
-            yield E.right(optionB.value);
-          } else {
-            yield* next();
-          }
-        }
-      }
-    }
-
-    return pullEach(next);
-  };
+  (fa: AsyncIterableEither<E, A>): AsyncIterableEither<E, B> =>
+    pullFilterMap(fa, async (index, a): Promise<O.Option<E.Either<E, B>>> =>
+      E.isLeft(a) ? O.some(a) : pipe(await f(index, a.right)(), O.map(E.right)),
+    );
 
 /**
  * @category filtering
@@ -1064,33 +1009,17 @@ export const filterMapTask = <E, A, B>(f: (a: A) => T.Task<O.Option<B>>) =>
  */
 export const filterMapTaskEitherWithIndex =
   <E, A, B>(f: (i: number, a: A) => TE.TaskEither<E, O.Option<B>>) =>
-  (fa: AsyncIterableEither<E, A>): AsyncIterableEither<E, B> => {
-    const source = restart(fa);
-
-    let i = 0;
-
-    async function* next(): AsyncGenerator<E.Either<E, B>> {
-      // the element's position in the source: this read starts now
-      const index = i++;
-      for await (const a of source) {
-        if (E.isLeft(a)) {
-          yield a;
-        } else {
-          const eitherOptionB = await f(index, a.right)();
-
-          if (E.isLeft(eitherOptionB)) {
-            yield eitherOptionB;
-          } else if (O.isSome(eitherOptionB.right)) {
-            yield E.right(eitherOptionB.right.value);
-          } else {
-            yield* next();
-          }
-        }
+  (fa: AsyncIterableEither<E, A>): AsyncIterableEither<E, B> =>
+    pullFilterMap(fa, async (index, a): Promise<O.Option<E.Either<E, B>>> => {
+      if (E.isLeft(a)) {
+        return O.some(a);
       }
-    }
-
-    return pullEach(next);
-  };
+      const eitherOptionB = await f(index, a.right)();
+      if (E.isLeft(eitherOptionB)) {
+        return O.some(eitherOptionB);
+      }
+      return pipe(eitherOptionB.right, O.map(E.right));
+    });
 
 /**
  * @category filtering

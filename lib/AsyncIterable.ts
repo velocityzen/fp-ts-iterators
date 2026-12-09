@@ -55,7 +55,7 @@ import {
   reduceUntilWithIndexLimitedLazy,
 } from "./internalReduce.js";
 import * as I from "./Iterable.js";
-import { fromAsyncIterator, pullEach } from "./internalPull.js";
+import { fromAsyncIterator, pullEach, pullFilterMap } from "./internalPull.js";
 import { restart, restartable } from "./internalRestart.js";
 import { asUnit as asUnit_, as as as_, dual, tap as tap_ } from "./internal.js";
 
@@ -800,25 +800,10 @@ export const filterWithIndex: {
   ): (fa: AsyncIterable<A>) => AsyncIterable<A>;
 } =
   <A>(predicateWithIndex: PredicateWithIndex<number, A>) =>
-  (fa: AsyncIterable<A>): AsyncIterable<A> => {
-    const source = restart(fa);
-
-    let i = 0;
-
-    async function* next(): AsyncGenerator<A> {
-      // the element's position in the source: this read starts now
-      const index = i++;
-      for await (const a of source) {
-        if (predicateWithIndex(index, a)) {
-          yield a;
-        } else {
-          yield* next();
-        }
-      }
-    }
-
-    return pullEach(next);
-  };
+  (fa: AsyncIterable<A>): AsyncIterable<A> =>
+    pullFilterMap(fa, (index, a) =>
+      predicateWithIndex(index, a) ? O.some(a) : O.none,
+    );
 
 /**
  * @category filtering
@@ -855,25 +840,10 @@ export const filterTaskWithIndex: {
   ): (fa: AsyncIterable<A>) => AsyncIterable<A>;
 } =
   <A>(predicateWithIndex: PredicateTaskWithIndex<number, A>) =>
-  (fa: AsyncIterable<A>) => {
-    const source = restart(fa);
-
-    let i = 0;
-
-    async function* next(): AsyncGenerator<A> {
-      // the element's position in the source: this read starts now
-      const index = i++;
-      for await (const a of source) {
-        if (await predicateWithIndex(index, a)()) {
-          yield a;
-        } else {
-          yield* next();
-        }
-      }
-    }
-
-    return pullEach(next);
-  };
+  (fa: AsyncIterable<A>) =>
+    pullFilterMap(fa, async (index, a) =>
+      (await predicateWithIndex(index, a)()) ? O.some(a) : O.none,
+    );
 
 /**
  * @category filtering
@@ -901,26 +871,8 @@ export const filterTask: {
  */
 export const filterMapWithIndex =
   <A, B>(f: (i: number, a: A) => O.Option<B>) =>
-  (fa: AsyncIterable<A>): AsyncIterable<B> => {
-    const source = restart(fa);
-
-    let i = 0;
-
-    async function* next(): AsyncGenerator<B> {
-      // the element's position in the source: this read starts now
-      const index = i++;
-      for await (const a of source) {
-        const optionB = f(index, a);
-        if (O.isSome(optionB)) {
-          yield optionB.value;
-        } else {
-          yield* next();
-        }
-      }
-    }
-
-    return pullEach(next);
-  };
+  (fa: AsyncIterable<A>): AsyncIterable<B> =>
+    pullFilterMap(fa, f);
 
 /**
  * @category filtering
@@ -935,26 +887,8 @@ export const filterMap = <A, B>(f: (a: A) => O.Option<B>) =>
  */
 export const filterMapTaskWithIndex =
   <A, B>(f: (i: number, a: A) => T.Task<O.Option<B>>) =>
-  (fa: AsyncIterable<A>): AsyncIterable<B> => {
-    const source = restart(fa);
-
-    let i = 0;
-
-    async function* next(): AsyncGenerator<B> {
-      // the element's position in the source: this read starts now
-      const index = i++;
-      for await (const a of source) {
-        const optionB = await f(index, a)();
-        if (O.isSome(optionB)) {
-          yield optionB.value;
-        } else {
-          yield* next();
-        }
-      }
-    }
-
-    return pullEach(next);
-  };
+  (fa: AsyncIterable<A>): AsyncIterable<B> =>
+    pullFilterMap(fa, (index, a) => f(index, a)());
 
 /**
  * @category filtering
@@ -979,21 +913,8 @@ export const compact: <A>(fa: AsyncIterable<O.Option<A>>) => AsyncIterable<A> =
  */
 export const rights = <E, A>(
   fa: AsyncIterable<Either<E, A>>,
-): AsyncIterable<A> => {
-  const source = restart(fa);
-
-  async function* next(): AsyncGenerator<A> {
-    for await (const a of source) {
-      if (a._tag === "Right") {
-        yield a.right;
-      } else {
-        yield* next();
-      }
-    }
-  }
-
-  return pullEach(next);
-};
+): AsyncIterable<A> =>
+  pullFilterMap(fa, (_, a) => (a._tag === "Right" ? O.some(a.right) : O.none));
 
 /**
  * @category filtering
@@ -1001,21 +922,8 @@ export const rights = <E, A>(
  */
 export const lefts = <E, A>(
   fa: AsyncIterable<Either<E, A>>,
-): AsyncIterable<E> => {
-  const source = restart(fa);
-
-  async function* next(): AsyncGenerator<E> {
-    for await (const a of source) {
-      if (a._tag === "Left") {
-        yield a.left;
-      } else {
-        yield* next();
-      }
-    }
-  }
-
-  return pullEach(next);
-};
+): AsyncIterable<E> =>
+  pullFilterMap(fa, (_, a) => (a._tag === "Left" ? O.some(a.left) : O.none));
 
 /**
  * Creates a new `AsyncIterable` removing duplicate elements, keeping the first occurrence of an element, based on a `Eq<A>`.
@@ -1030,22 +938,15 @@ export const lefts = <E, A>(
 export const uniq =
   <A>(E: Eq<A>) =>
   (fa: AsyncIterable<A>): AsyncIterable<A> => {
-    const source = restart(fa);
-
     const uniques: Array<A> = [];
 
-    async function* next(): AsyncGenerator<A> {
-      for await (const a of source) {
-        if (uniques.every((o) => !E.equals(o, a))) {
-          uniques.push(a);
-          yield a;
-        } else {
-          yield* next();
-        }
+    return pullFilterMap(fa, (_, a) => {
+      if (uniques.some((o) => E.equals(o, a))) {
+        return O.none;
       }
-    }
-
-    return pullEach(next);
+      uniques.push(a);
+      return O.some(a);
+    });
   };
 
 /**
@@ -1094,27 +995,19 @@ export function transform<A, B>(
   flush?: () => B,
 ) {
   return (fa: AsyncIterable<A>): AsyncIterable<B> => {
-    const source = restart(fa);
-
     let isFlushed = false;
 
-    async function* next(): AsyncGenerator<B> {
-      for await (const a of source) {
-        const b = transform(a);
-        if (O.isSome(b)) {
-          yield b.value;
-        } else {
-          yield* next();
+    return pullFilterMap(
+      fa,
+      (_, a) => transform(a),
+      () => {
+        if (isFlushed || !flush) {
+          return O.none;
         }
-      }
-
-      if (!isFlushed && flush) {
         isFlushed = true;
-        yield flush();
-      }
-    }
-
-    return pullEach(next);
+        return O.some(flush());
+      },
+    );
   };
 }
 
@@ -1127,27 +1020,19 @@ export function transformTask<A, B>(
   flush?: () => T.Task<B>,
 ) {
   return (fa: AsyncIterable<A>): AsyncIterable<B> => {
-    const source = restart(fa);
-
     let isFlushed = false;
 
-    async function* next(): AsyncGenerator<B> {
-      for await (const a of source) {
-        const b = await transform(a)();
-        if (O.isSome(b)) {
-          yield b.value;
-        } else {
-          yield* next();
+    return pullFilterMap(
+      fa,
+      (_, a) => transform(a)(),
+      () => {
+        if (isFlushed || !flush) {
+          return O.none;
         }
-      }
-
-      if (!isFlushed && flush) {
         isFlushed = true;
-        yield await flush()();
-      }
-    }
-
-    return pullEach(next);
+        return flush()().then((b) => O.some(b));
+      },
+    );
   };
 }
 
