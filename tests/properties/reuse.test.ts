@@ -73,6 +73,7 @@ describe("reuse", () => {
         ),
         flatMap: I.flatMap(g),
         uniq: I.uniq(N.Eq),
+        uniqBy: I.uniqBy(f),
       };
       const name = tc.draw(
         gs.sampledFrom(Object.keys(combinators)),

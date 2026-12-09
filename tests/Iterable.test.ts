@@ -273,3 +273,35 @@ describe("Iterable", () => {
     expect(values).toStrictEqual("abc");
   });
 });
+
+describe("uniqBy (MM-1108)", () => {
+  test("keeps the first element with each key", () => {
+    const people = [
+      { name: "a", team: 1 },
+      { name: "b", team: 2 },
+      { name: "c", team: 1 },
+    ];
+
+    expect(
+      Array.from(
+        pipe(
+          people,
+          I.uniqBy((p) => p.team),
+        ),
+      ).map((p) => p.name),
+    ).toStrictEqual(["a", "b"]);
+  });
+
+  test("handles a long run of duplicates", () => {
+    const xs = Array.from({ length: 100_000 }, () => 7);
+
+    expect(
+      Array.from(
+        pipe(
+          xs,
+          I.uniqBy((x) => x),
+        ),
+      ),
+    ).toStrictEqual([7]);
+  });
+});

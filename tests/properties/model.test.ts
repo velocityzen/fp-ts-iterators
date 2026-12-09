@@ -123,6 +123,38 @@ describe("AsyncIterable agrees with Array", () => {
       expect(out).toStrictEqual([...new Set(xs)]);
     }));
 
+  test("uniqBy keeps the first element with each key", () =>
+    hegel.testAsync(async (tc) => {
+      const xs = tc.draw(values, "xs");
+      const f = drawFunction(tc);
+      const source = pullSource(xs, delaysFor(tc, xs.length));
+
+      const out = await withDeadline(
+        pipe(source, AI.uniqBy(f), AI.toArraySeq())(),
+      );
+
+      expect(out).toStrictEqual(
+        xs.filter((x, i) => xs.findIndex((y) => f(y) === f(x)) === i),
+      );
+    }));
+
+  test("uniqBy under toArrayPar keeps one element per key", () =>
+    hegel.testAsync(async (tc) => {
+      const xs = tc.draw(values, "xs");
+      const f = drawFunction(tc);
+      const limit = tc.draw(limits, "limit");
+      const source = pullSource(xs, delaysFor(tc, xs.length));
+
+      const out = await withDeadline(
+        pipe(source, AI.uniqBy(f), AI.toArrayPar(limit))(),
+      );
+
+      // a Set stores -0 as +0, so both sides go through one
+      const keys = new Set(xs.map(f));
+      expect(out).toHaveLength(keys.size);
+      expect(sorted([...new Set(out.map(f))])).toStrictEqual(sorted([...keys]));
+    }));
+
   test("foldMapPar", () =>
     hegel.testAsync(async (tc) => {
       const xs = tc.draw(values, "xs");

@@ -902,6 +902,11 @@ export const lefts = <E, A>(
 
 /**
  * Creates a new `AsyncIterable` removing duplicate elements, keeping the first occurrence of an element, based on a `Eq<A>`.
+ *
+ * Each element is compared with every unique one kept so far, so this is
+ * quadratic. When the elements have a key a `Set` can compare, `uniqBy` is
+ * linear.
+ *
  * @category filtering
  * @since 1.0.0
  */
@@ -924,6 +929,43 @@ export const uniq =
     }
 
     return pullEach(next);
+  };
+
+/**
+ * Creates a new `AsyncIterable` removing duplicate elements, keeping the first
+ * occurrence, where two elements are duplicates when `key` gives them the
+ * same key. Keys are compared as a `Set` compares them (SameValueZero: by
+ * value for primitives, by reference for objects), so this is linear.
+ *
+ * Under parallel pulls, "first" is the first to arrive.
+ *
+ * @category filtering
+ * @since 0.7.0
+ */
+export const uniqBy =
+  <A>(key: (a: A) => unknown) =>
+  (fa: AsyncIterable<A>): AsyncIterable<A> => {
+    const next = getAsyncIteratorNextTask(fa);
+    const seen = new Set<unknown>();
+
+    return {
+      async *[Symbol.asyncIterator]() {
+        // skip duplicates in a loop, so a long run of them can't nest
+        for (;;) {
+          const a = await next();
+          if (O.isNone(a)) {
+            return;
+          }
+
+          const k = key(a.value);
+          if (!seen.has(k)) {
+            seen.add(k);
+            yield a.value;
+            return;
+          }
+        }
+      },
+    };
   };
 
 /**

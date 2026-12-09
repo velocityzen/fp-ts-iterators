@@ -787,3 +787,17 @@ describe("toArrayPar keeps source order (MM-1098)", () => {
     expect(values).toStrictEqual([1, 2, 3]);
   });
 });
+
+describe("uniqBy (MM-1108)", () => {
+  test("handles a long run of duplicates", async () => {
+    const xs = Array.from({ length: 100_000 }, (_, i) => (i === 0 ? 1 : 7));
+
+    const values = await pipe(
+      AI.fromIterable(xs),
+      AI.uniqBy((x) => x),
+      AI.toArraySeq(),
+    )();
+
+    expect(values).toStrictEqual([1, 7]);
+  });
+});

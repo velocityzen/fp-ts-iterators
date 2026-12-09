@@ -49,6 +49,7 @@ Added in v1.0.0
   - [lefts](#lefts)
   - [rights](#rights)
   - [uniq](#uniq)
+  - [uniqBy](#uniqby)
 - [folding](#folding)
   - [foldMap](#foldmap)
   - [foldMapWithIndex](#foldmapwithindex)
@@ -374,6 +375,10 @@ Added in v1.0.0
 Creates a new `Iterable` removing duplicate elements, keeping the first occurrence of an element,
 based on a `Eq<A>`.
 
+Each element is compared with every unique one kept so far, so this is
+quadratic. When the elements have a key a `Set` can compare, `uniqBy` is
+linear.
+
 **Signature**
 
 ```ts
@@ -381,6 +386,21 @@ export declare const uniq: <A>(E: Eq<A>) => (fa: Iterable<A>) => Iterable<A>
 ```
 
 Added in v1.0.0
+
+## uniqBy
+
+Creates a new `Iterable` removing duplicate elements, keeping the first
+occurrence, where two elements are duplicates when `key` gives them the
+same key. Keys are compared as a `Set` compares them (SameValueZero: by
+value for primitives, by reference for objects), so this is linear.
+
+**Signature**
+
+```ts
+export declare const uniqBy: <A>(key: (a: A) => unknown) => (fa: Iterable<A>) => Iterable<A>
+```
+
+Added in v0.7.0
 
 # folding
 

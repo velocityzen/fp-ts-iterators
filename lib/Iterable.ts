@@ -452,6 +452,11 @@ export const lefts = <E, A>(ai: Iterable<Either<E, A>>): Iterable<E> => ({
 /**
  * Creates a new `Iterable` removing duplicate elements, keeping the first occurrence of an element,
  * based on a `Eq<A>`.
+ *
+ * Each element is compared with every unique one kept so far, so this is
+ * quadratic. When the elements have a key a `Set` can compare, `uniqBy` is
+ * linear.
+ *
  * @category filtering
  * @since 1.0.0
  */
@@ -464,6 +469,31 @@ export const uniq =
       for (const a of fa) {
         if (uniques.every((o) => !E.equals(o, a))) {
           uniques.push(a);
+          yield a;
+        }
+      }
+    },
+  });
+
+/**
+ * Creates a new `Iterable` removing duplicate elements, keeping the first
+ * occurrence, where two elements are duplicates when `key` gives them the
+ * same key. Keys are compared as a `Set` compares them (SameValueZero: by
+ * value for primitives, by reference for objects), so this is linear.
+ *
+ * @category filtering
+ * @since 0.7.0
+ */
+export const uniqBy =
+  <A>(key: (a: A) => unknown) =>
+  (fa: Iterable<A>): Iterable<A> => ({
+    *[Symbol.iterator]() {
+      const seen = new Set<unknown>();
+
+      for (const a of fa) {
+        const k = key(a);
+        if (!seen.has(k)) {
+          seen.add(k);
           yield a;
         }
       }
