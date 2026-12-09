@@ -1286,7 +1286,7 @@ export const apS = apS_(Apply);
  * @category folding
  * @since 1.0.0
  */
-export function toIterableLimited<E, A>(limit: number) {
+export function toIterablePar<E, A>(limit: number) {
   return flow(
     reduceUntilWithIndexLimitedLazy<Either<E, A>, Either<E, Array<A>>>(
       limit,
@@ -1310,11 +1310,14 @@ export function toIterableLimited<E, A>(limit: number) {
 }
 
 /**
+ * Same as [`toIterablePar`](#toiterablepar).
+ *
+ * @deprecated Use [`toIterablePar`](#toiterablepar). Kept as an alias, to be removed in the next major version.
  * @category folding
  * @since 1.0.0
  */
-export function toIterablePar<E, A>(limit: number) {
-  return toIterableLimited<E, A>(limit);
+export function toIterableLimited<E, A>(limit: number) {
+  return toIterablePar<E, A>(limit);
 }
 
 /**
@@ -1322,7 +1325,7 @@ export function toIterablePar<E, A>(limit: number) {
  * @since 1.0.0
  */
 export function toIterableSeq<E, A>() {
-  return toIterableLimited<E, A>(1);
+  return toIterablePar<E, A>(1);
 }
 
 /**
@@ -1337,7 +1340,7 @@ export function toIterableSeq<E, A>() {
  * @category folding
  * @since 1.0.0
  */
-export function toArrayLimited<E, A>(
+export function toArrayPar<E, A>(
   limit: number,
 ): (fa: AsyncIterableEither<E, A>) => TE.TaskEither<E, Array<A>> {
   return flow(
@@ -1351,11 +1354,14 @@ export function toArrayLimited<E, A>(
 }
 
 /**
+ * Same as [`toArrayPar`](#toarraypar).
+ *
+ * @deprecated Use [`toArrayPar`](#toarraypar). Kept as an alias, to be removed in the next major version.
  * @category folding
  * @since 1.0.0
  */
-export function toArrayPar<E, A>(limit: number) {
-  return toArrayLimited<E, A>(limit);
+export function toArrayLimited<E, A>(limit: number) {
+  return toArrayPar<E, A>(limit);
 }
 
 /**
@@ -1363,5 +1369,5 @@ export function toArrayPar<E, A>(limit: number) {
  * @since 1.0.0
  */
 export function toArraySeq<E, A>() {
-  return toArrayLimited<E, A>(1);
+  return toArrayPar<E, A>(1);
 }

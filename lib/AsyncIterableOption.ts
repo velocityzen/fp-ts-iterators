@@ -888,20 +888,23 @@ export const apS = /*#__PURE__*/ apS_(Apply);
 /**
  * Collects the `Some` values into an Iterable, stopping at the first `None`,
  * the way the `AsyncIterableEither` folds stop at the first `Left`.
- * See [`toArrayLimited`](#toarraylimited) for details, including the order.
- * @category folding
- * @since 1.0.0
- */
-export function toIterableLimited<A>(limit: number) {
-  return flow(toArrayLimited<A>(limit), T.map(I.fromReadonlyArray));
-}
-
-/**
+ * See [`toArrayPar`](#toarraypar) for details, including the order.
  * @category folding
  * @since 1.0.0
  */
 export function toIterablePar<A>(limit: number) {
-  return toIterableLimited<A>(limit);
+  return flow(toArrayPar<A>(limit), T.map(I.fromReadonlyArray));
+}
+
+/**
+ * Same as [`toIterablePar`](#toiterablepar).
+ *
+ * @deprecated Use [`toIterablePar`](#toiterablepar). Kept as an alias, to be removed in the next major version.
+ * @category folding
+ * @since 1.0.0
+ */
+export function toIterableLimited<A>(limit: number) {
+  return toIterablePar<A>(limit);
 }
 
 /**
@@ -909,7 +912,7 @@ export function toIterablePar<A>(limit: number) {
  * @since 1.0.0
  */
 export function toIterableSeq<A>() {
-  return toIterableLimited<A>(1);
+  return toIterablePar<A>(1);
 }
 
 /**
@@ -929,7 +932,7 @@ export function toIterableSeq<A>() {
  * @category folding
  * @since 1.0.0
  */
-export function toArrayLimited<A>(
+export function toArrayPar<A>(
   limit: number,
 ): (fa: AsyncIterableOption<A>) => Task<Array<A>> {
   return flow(
@@ -941,11 +944,14 @@ export function toArrayLimited<A>(
 }
 
 /**
+ * Same as [`toArrayPar`](#toarraypar).
+ *
+ * @deprecated Use [`toArrayPar`](#toarraypar). Kept as an alias, to be removed in the next major version.
  * @category folding
  * @since 1.0.0
  */
-export function toArrayPar<A>(limit: number) {
-  return toArrayLimited<A>(limit);
+export function toArrayLimited<A>(limit: number) {
+  return toArrayPar<A>(limit);
 }
 
 /**
@@ -953,5 +959,5 @@ export function toArrayPar<A>(limit: number) {
  * @since 1.0.0
  */
 export function toArraySeq<A>() {
-  return toArrayLimited<A>(1);
+  return toArrayPar<A>(1);
 }

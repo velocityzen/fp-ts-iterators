@@ -11,6 +11,7 @@ const invalidLimits = [0, -1, 1.5, NaN, Infinity, -Infinity];
 
 const folders: Array<[string, (limit: number) => unknown]> = [
   ["AI.toArrayPar", (limit) => AI.toArrayPar(limit)],
+  // eslint-disable-next-line @typescript-eslint/no-deprecated -- the deprecated alias must still check its limit
   ["AI.toArrayLimited", (limit) => AI.toArrayLimited(limit)],
   ["AI.toIterablePar", (limit) => AI.toIterablePar(limit)],
   ["AIE.toArrayPar", (limit) => AIE.toArrayPar(limit)],

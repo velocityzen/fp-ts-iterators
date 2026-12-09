@@ -1128,7 +1128,7 @@ export const apS = /*#__PURE__*/ apS_(Apply);
  * @category folding
  * @since 1.0.0
  */
-export function toIterableLimited<A>(limit: number) {
+export function toIterablePar<A>(limit: number) {
   return flow(
     reduceUntilWithIndexLimitedLazy<A, Array<A>>(
       limit,
@@ -1144,11 +1144,14 @@ export function toIterableLimited<A>(limit: number) {
 }
 
 /**
+ * Same as [`toIterablePar`](#toiterablepar).
+ *
+ * @deprecated Use [`toIterablePar`](#toiterablepar). Kept as an alias, to be removed in the next major version.
  * @category folding
  * @since 1.0.0
  */
-export function toIterablePar<A>(limit: number) {
-  return toIterableLimited<A>(limit);
+export function toIterableLimited<A>(limit: number) {
+  return toIterablePar<A>(limit);
 }
 
 /**
@@ -1156,7 +1159,7 @@ export function toIterablePar<A>(limit: number) {
  * @since 1.0.0
  */
 export function toIterableSeq<A>() {
-  return toIterableLimited<A>(1);
+  return toIterablePar<A>(1);
 }
 
 /**
@@ -1171,7 +1174,7 @@ export function toIterableSeq<A>() {
  * @category folding
  * @since 1.0.0
  */
-export function toArrayLimited<A>(limit: number) {
+export function toArrayPar<A>(limit: number) {
   return flow(
     collectLimited<A>(limit, constTrue),
     T.map(({ values }) => values),
@@ -1179,11 +1182,14 @@ export function toArrayLimited<A>(limit: number) {
 }
 
 /**
+ * Same as [`toArrayPar`](#toarraypar).
+ *
+ * @deprecated Use [`toArrayPar`](#toarraypar). Kept as an alias, to be removed in the next major version.
  * @category folding
  * @since 1.0.0
  */
-export function toArrayPar<A>(limit: number) {
-  return toArrayLimited<A>(limit);
+export function toArrayLimited<A>(limit: number) {
+  return toArrayPar<A>(limit);
 }
 
 /**
@@ -1191,7 +1197,7 @@ export function toArrayPar<A>(limit: number) {
  * @since 1.0.0
  */
 export function toArraySeq<A>() {
-  return toArrayLimited<A>(1);
+  return toArrayPar<A>(1);
 }
 
 /**
