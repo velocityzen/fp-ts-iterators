@@ -85,11 +85,10 @@ describe("reuse", () => {
   });
 });
 
-// MM-1095: Do is `of({})`, and `of` returns a single native async generator,
-// so the first pipeline built from Do consumes it for every later one, and the
-// second pipeline comes back empty. Flip to `test` when MM-1095 is fixed.
-describe("Do can start two pipelines (MM-1095)", () => {
-  test.fails("AsyncIterable", async () => {
+// Do used to be one native async generator, so the first pipeline built from
+// it consumed it for every later one (MM-1095).
+describe("Do can start two pipelines", () => {
+  test("AsyncIterable", async () => {
     const build = () =>
       pipe(
         AI.Do,
@@ -101,7 +100,7 @@ describe("Do can start two pipelines (MM-1095)", () => {
     expect(await withDeadline(build()())).toStrictEqual([{ a: 1 }]);
   });
 
-  test.fails("AsyncIterableEither", async () => {
+  test("AsyncIterableEither", async () => {
     const build = () =>
       pipe(
         AIE.Do,
@@ -113,7 +112,7 @@ describe("Do can start two pipelines (MM-1095)", () => {
     expect(await withDeadline(build()())).toStrictEqual(E.right([{ a: 1 }]));
   });
 
-  test.fails("AsyncIterableOption", async () => {
+  test("AsyncIterableOption", async () => {
     const build = () =>
       pipe(
         AIO.Do,
@@ -124,4 +123,56 @@ describe("Do can start two pipelines (MM-1095)", () => {
     expect(await withDeadline(build()())).toStrictEqual([{ a: 1 }]);
     expect(await withDeadline(build()())).toStrictEqual([{ a: 1 }]);
   });
+
+  test("let and apS", async () => {
+    const build = () =>
+      pipe(
+        AI.Do,
+        AI.let("a", () => 1),
+        AI.apS("b", AI.of(2)),
+        AI.toArraySeq(),
+      );
+
+    expect(await withDeadline(build()())).toStrictEqual([{ a: 1, b: 2 }]);
+    expect(await withDeadline(build()())).toStrictEqual([{ a: 1, b: 2 }]);
+  });
+});
+
+describe("a source built from values starts any number of pipelines", () => {
+  test("fromIterable gives every pipeline all of its values", () =>
+    hegel.testAsync(async (tc) => {
+      const xs = tc.draw(values, "xs");
+      const f = drawFunction(tc);
+      const limit = tc.draw(limits, "limit");
+      const source = AI.fromIterable(xs);
+
+      const seq = await withDeadline(
+        pipe(source, AI.map(f), AI.toArraySeq())(),
+      );
+      const par = await withDeadline(
+        pipe(source, AI.map(f), AI.toArrayPar(limit))(),
+      );
+
+      expect(seq).toStrictEqual(xs.map(f));
+      expect(sorted(par)).toStrictEqual(sorted(xs.map(f)));
+    }));
+
+  test("of gives every pipeline its value", () =>
+    hegel.testAsync(async (tc) => {
+      const x = tc.draw(gs.integers({ minValue: -20, maxValue: 20 }), "x");
+      const g = drawExpansion(tc);
+      const source = AI.of(x);
+
+      for (let run = 0; run < 2; run++) {
+        expect(
+          await withDeadline(
+            pipe(
+              source,
+              AI.flatMap((n: number) => AI.fromIterable(g(n))),
+              AI.toArraySeq(),
+            )(),
+          ),
+        ).toStrictEqual(g(x));
+      }
+    }));
 });

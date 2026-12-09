@@ -54,6 +54,7 @@ import {
   reduceUntilWithIndexLimitedLazy,
 } from "./internalReduce";
 import * as I from "./Iterable";
+import { restart, restartable } from "./internalRestart";
 import {
   asUnit as asUnit_,
   as as as_,
@@ -186,11 +187,14 @@ export const unfoldTask = <A, B>(
 };
 
 /**
+ * Every consumer built from it (a combinator or a fold) gets its own copy,
+ * so one such source can start any number of pipelines.
+ *
  * @category conversions
  * @since 1.0.0
  */
 export const fromIterable: <A>(fa: Iterable<A>) => AsyncIterable<A> = (fa) =>
-  pipe(fa, AG.fromIterable, fromAsyncGenerator);
+  restartable(() => pipe(fa, AG.fromIterable, fromAsyncGenerator));
 
 /**
  * @category conversions
@@ -207,11 +211,14 @@ export function fromAsyncGenerator<A>(
 }
 
 /**
+ * Every consumer built from it (a combinator or a fold) gets its own copy,
+ * so one such source can start any number of pipelines.
+ *
  * @category conversions
  * @since 1.0.0
  */
-export const fromLazyArg: <A>(fa: LazyArg<A>) => AsyncIterable<A> =
-  AG.fromLazyArg;
+export const fromLazyArg: <A>(fa: LazyArg<A>) => AsyncIterable<A> = (fa) =>
+  restartable(() => AG.fromLazyArg(fa));
 
 /**
  * @category conversions
@@ -220,12 +227,19 @@ export const fromLazyArg: <A>(fa: LazyArg<A>) => AsyncIterable<A> =
 export const fromIO: <A>(fa: IO<A>) => AsyncIterable<A> = fromLazyArg;
 
 /**
+ * Every consumer built from it (a combinator or a fold) gets its own copy,
+ * so one such source can start any number of pipelines.
+ *
  * @category conversions
  * @since 1.0.0
  */
-export const fromTask: <A>(fa: T.Task<A>) => AsyncIterable<A> = AG.fromTask;
+export const fromTask: <A>(fa: T.Task<A>) => AsyncIterable<A> = (fa) =>
+  restartable(() => AG.fromTask(fa));
 
 /**
+ * Every consumer built from it (a combinator or a fold) gets its own copy,
+ * so one such source can start any number of pipelines.
+ *
  * @category constructors
  * @since 1.0.0
  */
@@ -244,10 +258,12 @@ export const Pointed: Pointed1<URI> = { URI, of };
 export const mapWithIndex =
   <A, B>(f: (index: number, a: A) => B) =>
   (fa: AsyncIterable<A>): AsyncIterable<B> => {
+    const source = restart(fa);
+
     let i = 0;
     return {
       async *[Symbol.asyncIterator]() {
-        for await (const a of fa) {
+        for await (const a of source) {
           yield f(i++, a);
         }
       },
@@ -523,11 +539,13 @@ export const flatMapIterable = <A, B>(f: (a: A) => Iterable<B>) => {
 export const flatMapTaskWithIndex =
   <A, B>(f: (index: number, a: A) => T.Task<B>) =>
   (fa: AsyncIterable<A>): AsyncIterable<B> => {
+    const source = restart(fa);
+
     let i = 0;
 
     return {
       async *[Symbol.asyncIterator]() {
-        for await (const a of fa) {
+        for await (const a of source) {
           yield await f(i++, a)();
         }
       },
@@ -631,10 +649,12 @@ export const filterWithIndex: {
 } =
   <A>(predicateWithIndex: PredicateWithIndex<number, A>) =>
   (fa: AsyncIterable<A>): AsyncIterable<A> => {
+    const source = restart(fa);
+
     let i = 0;
 
     async function* next(): AsyncGenerator<A> {
-      for await (const a of fa) {
+      for await (const a of source) {
         if (predicateWithIndex(i++, a)) {
           yield a;
         } else {
@@ -682,10 +702,12 @@ export const filterTaskWithIndex: {
 } =
   <A>(predicateWithIndex: PredicateTaskWithIndex<number, A>) =>
   (fa: AsyncIterable<A>) => {
+    const source = restart(fa);
+
     let i = 0;
 
     async function* next(): AsyncGenerator<A> {
-      for await (const a of fa) {
+      for await (const a of source) {
         if (await predicateWithIndex(i++, a)()) {
           yield a;
         } else {
@@ -724,10 +746,12 @@ export const filterTask: {
 export const filterMapWithIndex =
   <A, B>(f: (i: number, a: A) => O.Option<B>) =>
   (fa: AsyncIterable<A>): AsyncIterable<B> => {
+    const source = restart(fa);
+
     let i = 0;
 
     async function* next(): AsyncGenerator<B> {
-      for await (const a of fa) {
+      for await (const a of source) {
         const optionB = f(i++, a);
         if (O.isSome(optionB)) {
           yield optionB.value;
@@ -754,10 +778,12 @@ export const filterMap = <A, B>(f: (a: A) => O.Option<B>) =>
 export const filterMapTaskWithIndex =
   <A, B>(f: (i: number, a: A) => T.Task<O.Option<B>>) =>
   (fa: AsyncIterable<A>): AsyncIterable<B> => {
+    const source = restart(fa);
+
     let i = 0;
 
     async function* next(): AsyncGenerator<B> {
-      for await (const a of fa) {
+      for await (const a of source) {
         const optionB = await f(i++, a)();
         if (O.isSome(optionB)) {
           yield optionB.value;
@@ -794,8 +820,10 @@ export const compact: <A>(fa: AsyncIterable<O.Option<A>>) => AsyncIterable<A> =
 export const rights = <E, A>(
   fa: AsyncIterable<Either<E, A>>,
 ): AsyncIterable<A> => {
+  const source = restart(fa);
+
   async function* next(): AsyncGenerator<A> {
-    for await (const a of fa) {
+    for await (const a of source) {
       if (a._tag === "Right") {
         yield a.right;
       } else {
@@ -814,8 +842,10 @@ export const rights = <E, A>(
 export const lefts = <E, A>(
   fa: AsyncIterable<Either<E, A>>,
 ): AsyncIterable<E> => {
+  const source = restart(fa);
+
   async function* next(): AsyncGenerator<E> {
-    for await (const a of fa) {
+    for await (const a of source) {
       if (a._tag === "Left") {
         yield a.left;
       } else {
@@ -835,10 +865,12 @@ export const lefts = <E, A>(
 export const uniq =
   <A>(E: Eq<A>) =>
   (fa: AsyncIterable<A>): AsyncIterable<A> => {
+    const source = restart(fa);
+
     const uniques: Array<A> = [];
 
     async function* next(): AsyncGenerator<A> {
-      for await (const a of fa) {
+      for await (const a of source) {
         if (uniques.every((o) => !E.equals(o, a))) {
           uniques.push(a);
           yield a;
@@ -860,10 +892,12 @@ export function transform<A, B>(
   flush?: () => B,
 ) {
   return (fa: AsyncIterable<A>): AsyncIterable<B> => {
+    const source = restart(fa);
+
     let isFlushed = false;
 
     async function* next(): AsyncGenerator<B> {
-      for await (const a of fa) {
+      for await (const a of source) {
         const b = transform(a);
         if (O.isSome(b)) {
           yield b.value;
@@ -891,10 +925,12 @@ export function transformTask<A, B>(
   flush?: () => T.Task<B>,
 ) {
   return (fa: AsyncIterable<A>): AsyncIterable<B> => {
+    const source = restart(fa);
+
     let isFlushed = false;
 
     async function* next(): AsyncGenerator<B> {
-      for await (const a of fa) {
+      for await (const a of source) {
         const b = await transform(a)();
         if (O.isSome(b)) {
           yield b.value;
@@ -952,6 +988,9 @@ export const tapIO: {
 // do notation
 // -------------------------------------------------------------------------------------
 /**
+ * Every consumer built from it (a combinator or a fold) gets its own copy,
+ * so one such source can start any number of pipelines.
+ *
  * @category do notation
  * @since 1.0.0
  */

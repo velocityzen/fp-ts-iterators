@@ -596,12 +596,19 @@ describe("AsyncIterableOption folds stop at the first None", () => {
   ])(
     "%s collects up to the None and pulls nothing after it",
     async (_, fold) => {
-      const source = AI.fromIterable([O.some(1), O.none, O.some(2)]);
+      const items = [O.some(1), O.none, O.some(2)];
+      let pulls = 0;
+      const source: AsyncIterable<O.Option<number>> = {
+        async *[Symbol.asyncIterator]() {
+          const i = pulls++;
+          if (i < items.length) {
+            yield items[i];
+          }
+        },
+      };
 
       expect(await fold(source)()).toStrictEqual([1]);
-      expect(await AI.toArraySeq<O.Option<number>>()(source)()).toStrictEqual([
-        O.some(2),
-      ]);
+      expect(pulls).toBe(2);
     },
   );
 

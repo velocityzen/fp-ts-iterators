@@ -2,12 +2,16 @@ import { LazyArg } from "fp-ts/lib/function";
 import * as O from "fp-ts/lib/Option";
 import * as T from "fp-ts/lib/Task";
 import { nextTick } from "node:process";
+import { restart } from "./internalRestart";
 
 export function getAsyncIteratorNextTask<A>(
   iterable: AsyncIterable<A>,
 ): T.Task<O.Option<A>> {
+  // a new consumer: restart the source once, then share it between pulls
+  const source = restart(iterable);
+
   async function next(): Promise<O.Option<A>> {
-    for await (const value of iterable) {
+    for await (const value of source) {
       return O.some(value);
     }
 

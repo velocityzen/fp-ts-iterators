@@ -63,6 +63,7 @@ import {
 } from "./internal";
 import { tapEither as tapEither_ } from "./internalEither";
 import { flatMap as flatMap_ } from "./internalOption";
+import { restart } from "./internalRestart";
 import { TaskOption } from "fp-ts/lib/TaskOption";
 
 /**
@@ -358,10 +359,12 @@ export const fromNullable: <A>(a: A) => AsyncIterableOption<NonNullable<A>> =
  * @since 1.0.0
  */
 export function tryCatch<A>(fa: AsyncIterable<A>): AsyncIterableOption<A> {
+  const source = restart(fa);
+
   return {
     async *[Symbol.asyncIterator]() {
       try {
-        for await (const a of fa) {
+        for await (const a of source) {
           yield O.some(a);
         }
       } catch (_e: unknown) {
@@ -413,13 +416,16 @@ export const flatMap: {
  */
 export const flatMapEither =
   <E, A, B>(f: (a: A) => Either<E, B>) =>
-  (fa: AsyncIterableOption<A>): AsyncIterableOption<B> => ({
-    async *[Symbol.asyncIterator]() {
-      for await (const a of fa) {
-        yield pipe(a, O.flatMap(flow(f, O.fromEither)));
-      }
-    },
-  });
+  (fa: AsyncIterableOption<A>): AsyncIterableOption<B> => {
+    const source = restart(fa);
+    return {
+      async *[Symbol.asyncIterator]() {
+        for await (const a of source) {
+          yield pipe(a, O.flatMap(flow(f, O.fromEither)));
+        }
+      },
+    };
+  };
 
 /**
  * @category sequencing
@@ -427,13 +433,16 @@ export const flatMapEither =
  */
 export const flatMapOption =
   <A, B>(f: (a: A) => Option<B>) =>
-  (fa: AsyncIterableOption<A>): AsyncIterableOption<B> => ({
-    async *[Symbol.asyncIterator]() {
-      for await (const a of fa) {
-        yield pipe(a, O.flatMap(f));
-      }
-    },
-  });
+  (fa: AsyncIterableOption<A>): AsyncIterableOption<B> => {
+    const source = restart(fa);
+    return {
+      async *[Symbol.asyncIterator]() {
+        for await (const a of source) {
+          yield pipe(a, O.flatMap(f));
+        }
+      },
+    };
+  };
 
 /**
  * @category sequencing
@@ -441,13 +450,16 @@ export const flatMapOption =
  */
 export const flatMapTask =
   <A, B>(f: (a: A) => T.Task<B>) =>
-  (fa: AsyncIterableOption<A>): AsyncIterableOption<B> => ({
-    async *[Symbol.asyncIterator]() {
-      for await (const a of fa) {
-        yield await pipe(a, TO.fromOption, TO.flatMapTask(f))();
-      }
-    },
-  });
+  (fa: AsyncIterableOption<A>): AsyncIterableOption<B> => {
+    const source = restart(fa);
+    return {
+      async *[Symbol.asyncIterator]() {
+        for await (const a of source) {
+          yield await pipe(a, TO.fromOption, TO.flatMapTask(f))();
+        }
+      },
+    };
+  };
 
 /**
  * @category sequencing
@@ -455,17 +467,20 @@ export const flatMapTask =
  */
 export const flatMapTaskEither =
   <E, A, B>(f: (a: A) => TE.TaskEither<E, B>) =>
-  (fa: AsyncIterableOption<A>): AsyncIterableOption<B> => ({
-    async *[Symbol.asyncIterator]() {
-      for await (const a of fa) {
-        yield await pipe(
-          a,
-          TO.fromOption,
-          TO.flatMap(flow(f, T.map(O.fromEither))),
-        )();
-      }
-    },
-  });
+  (fa: AsyncIterableOption<A>): AsyncIterableOption<B> => {
+    const source = restart(fa);
+    return {
+      async *[Symbol.asyncIterator]() {
+        for await (const a of source) {
+          yield await pipe(
+            a,
+            TO.fromOption,
+            TO.flatMap(flow(f, T.map(O.fromEither))),
+          )();
+        }
+      },
+    };
+  };
 
 /**
  * @category sequencing
@@ -473,13 +488,16 @@ export const flatMapTaskEither =
  */
 export const flatMapTaskOption =
   <A, B>(f: (a: A) => TO.TaskOption<B>) =>
-  (fa: AsyncIterableOption<A>): AsyncIterableOption<B> => ({
-    async *[Symbol.asyncIterator]() {
-      for await (const a of fa) {
-        yield await pipe(a, TO.fromOption, TO.flatMap(f))();
-      }
-    },
-  });
+  (fa: AsyncIterableOption<A>): AsyncIterableOption<B> => {
+    const source = restart(fa);
+    return {
+      async *[Symbol.asyncIterator]() {
+        for await (const a of source) {
+          yield await pipe(a, TO.fromOption, TO.flatMap(f))();
+        }
+      },
+    };
+  };
 
 /**
  * @category sequencing

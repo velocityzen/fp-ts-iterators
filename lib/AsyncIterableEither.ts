@@ -73,6 +73,7 @@ import {
   tapEither as tapEither_,
   tapError as tapError_,
 } from "./internalEither";
+import { restart } from "./internalRestart";
 
 /**
  * @category model
@@ -356,17 +357,20 @@ export const getOrElseW: <E, B>(
  * @since 1.0.0
  */
 export function tryCatch<E, A>(onRejected: (cause: unknown) => E) {
-  return (fa: AsyncIterable<A>): AsyncIterableEither<E, A> => ({
-    async *[Symbol.asyncIterator]() {
-      try {
-        for await (const a of fa) {
-          yield E.right(a);
+  return (fa: AsyncIterable<A>): AsyncIterableEither<E, A> => {
+    const source = restart(fa);
+    return {
+      async *[Symbol.asyncIterator]() {
+        try {
+          for await (const a of source) {
+            yield E.right(a);
+          }
+        } catch (e) {
+          yield pipe(e, onRejected, E.left);
         }
-      } catch (e) {
-        yield pipe(e, onRejected, E.left);
-      }
-    },
-  });
+      },
+    };
+  };
 }
 
 /**
@@ -508,13 +512,16 @@ export const flatMapIterable = <E, A, B>(
  */
 export const flatMapEither =
   <E1, E2, A, B>(f: (a: A) => E.Either<E2, B>) =>
-  (fa: AsyncIterableEither<E1, A>): AsyncIterableEither<E1 | E2, B> => ({
-    async *[Symbol.asyncIterator]() {
-      for await (const a of fa) {
-        yield pipe(a, E.flatMap(f));
-      }
-    },
-  });
+  (fa: AsyncIterableEither<E1, A>): AsyncIterableEither<E1 | E2, B> => {
+    const source = restart(fa);
+    return {
+      async *[Symbol.asyncIterator]() {
+        for await (const a of source) {
+          yield pipe(a, E.flatMap(f));
+        }
+      },
+    };
+  };
 
 /**
  * @category sequencing
@@ -522,13 +529,16 @@ export const flatMapEither =
  */
 export const flatMapOption =
   <E, A, B>(f: (a: A) => O.Option<B>, onNone: LazyArg<E>) =>
-  (fa: AsyncIterableEither<E, A>): AsyncIterableEither<E, B> => ({
-    async *[Symbol.asyncIterator]() {
-      for await (const a of fa) {
-        yield pipe(a, E.flatMapOption(f, onNone));
-      }
-    },
-  });
+  (fa: AsyncIterableEither<E, A>): AsyncIterableEither<E, B> => {
+    const source = restart(fa);
+    return {
+      async *[Symbol.asyncIterator]() {
+        for await (const a of source) {
+          yield pipe(a, E.flatMapOption(f, onNone));
+        }
+      },
+    };
+  };
 
 /**
  * @category sequencing
@@ -536,13 +546,16 @@ export const flatMapOption =
  */
 export const flatMapTask =
   <E, A, B>(f: (a: A) => T.Task<B>) =>
-  (fa: AsyncIterableEither<E, A>): AsyncIterableEither<E, B> => ({
-    async *[Symbol.asyncIterator]() {
-      for await (const a of fa) {
-        yield await pipe(a, TE.fromEither, TE.flatMapTask(f))();
-      }
-    },
-  });
+  (fa: AsyncIterableEither<E, A>): AsyncIterableEither<E, B> => {
+    const source = restart(fa);
+    return {
+      async *[Symbol.asyncIterator]() {
+        for await (const a of source) {
+          yield await pipe(a, TE.fromEither, TE.flatMapTask(f))();
+        }
+      },
+    };
+  };
 
 /**
  * @category sequencing
@@ -550,13 +563,16 @@ export const flatMapTask =
  */
 export const flatMapTaskEither =
   <E1, E2, A, B>(f: (a: A) => TE.TaskEither<E2, B>) =>
-  (fa: AsyncIterableEither<E1, A>): AsyncIterableEither<E1 | E2, B> => ({
-    async *[Symbol.asyncIterator]() {
-      for await (const a of fa) {
-        yield await pipe(a, TE.fromEither, TE.flatMap(f))();
-      }
-    },
-  });
+  (fa: AsyncIterableEither<E1, A>): AsyncIterableEither<E1 | E2, B> => {
+    const source = restart(fa);
+    return {
+      async *[Symbol.asyncIterator]() {
+        for await (const a of source) {
+          yield await pipe(a, TE.fromEither, TE.flatMap(f))();
+        }
+      },
+    };
+  };
 
 /**
  * @category sequencing
@@ -564,18 +580,21 @@ export const flatMapTaskEither =
  */
 export const flatMapTaskOption =
   <E, A, B>(f: (a: A) => TO.TaskOption<B>, onNone: LazyArg<E>) =>
-  (fa: AsyncIterableEither<E, A>): AsyncIterableEither<E, B> => ({
-    async *[Symbol.asyncIterator]() {
-      for await (const a of fa) {
-        yield await pipe(
-          a,
-          TO.fromEither,
-          TO.flatMap(f),
-          TE.fromTaskOption(onNone),
-        )();
-      }
-    },
-  });
+  (fa: AsyncIterableEither<E, A>): AsyncIterableEither<E, B> => {
+    const source = restart(fa);
+    return {
+      async *[Symbol.asyncIterator]() {
+        for await (const a of source) {
+          yield await pipe(
+            a,
+            TO.fromEither,
+            TO.flatMap(f),
+            TE.fromTaskOption(onNone),
+          )();
+        }
+      },
+    };
+  };
 
 /**
  * @category instances
@@ -893,10 +912,12 @@ export const filterTaskEitherWithIndex: {
 } =
   <E, A>(predicateWithIndex: PredicateTaskEitherWithIndex<number, E, A>) =>
   (fa: AsyncIterableEither<E, A>) => {
+    const source = restart(fa);
+
     let i = 0;
 
     async function* next(): AsyncGenerator<E.Either<E, A>> {
-      for await (const a of fa) {
+      for await (const a of source) {
         if (E.isLeft(a)) {
           yield a;
         } else {
@@ -946,10 +967,12 @@ export const filterTaskEither: {
 export const filterMapWithIndex =
   <E, A, B>(f: (i: number, a: A) => O.Option<B>) =>
   (fa: AsyncIterableEither<E, A>): AsyncIterableEither<E, B> => {
+    const source = restart(fa);
+
     let i = 0;
 
     async function* next(): AsyncGenerator<E.Either<E, B>> {
-      for await (const a of fa) {
+      for await (const a of source) {
         if (E.isLeft(a)) {
           yield a;
         } else {
@@ -980,10 +1003,12 @@ export const filterMap = <E, A, B>(f: (a: A) => O.Option<B>) =>
 export const filterMapTaskWithIndex =
   <E, A, B>(f: (i: number, a: A) => T.Task<O.Option<B>>) =>
   (fa: AsyncIterableEither<E, A>): AsyncIterableEither<E, B> => {
+    const source = restart(fa);
+
     let i = 0;
 
     async function* next(): AsyncGenerator<E.Either<E, B>> {
-      for await (const a of fa) {
+      for await (const a of source) {
         if (E.isLeft(a)) {
           yield a;
         } else {
@@ -1014,10 +1039,12 @@ export const filterMapTask = <E, A, B>(f: (a: A) => T.Task<O.Option<B>>) =>
 export const filterMapTaskEitherWithIndex =
   <E, A, B>(f: (i: number, a: A) => TE.TaskEither<E, O.Option<B>>) =>
   (fa: AsyncIterableEither<E, A>): AsyncIterableEither<E, B> => {
+    const source = restart(fa);
+
     let i = 0;
 
     async function* next(): AsyncGenerator<E.Either<E, B>> {
-      for await (const a of fa) {
+      for await (const a of source) {
         if (E.isLeft(a)) {
           yield a;
         } else {
