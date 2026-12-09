@@ -1,5 +1,5 @@
-import { LazyArg } from "fp-ts/lib/function";
-import * as O from "fp-ts/lib/Option";
+import { LazyArg } from "fp-ts/lib/function.js";
+import * as O from "fp-ts/lib/Option.js";
 
 /**
  * Builds an iterable in this library's protocol from a function that gives

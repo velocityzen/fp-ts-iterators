@@ -1,6 +1,6 @@
-import { HKT, Kind, URIS } from "fp-ts/lib/HKT";
-import { Monad, Monad1 } from "fp-ts/lib/Monad";
-import { Option, match, none } from "fp-ts/lib/Option";
+import type { HKT, Kind, URIS } from "fp-ts/lib/HKT";
+import { Monad, Monad1 } from "fp-ts/lib/Monad.js";
+import { Option, match, none } from "fp-ts/lib/Option.js";
 
 /** @internal */
 export function flatMap<M extends URIS>(

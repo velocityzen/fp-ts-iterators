@@ -8,48 +8,48 @@
  * @since 1.0.0
  */
 
-import { Applicative1 } from "fp-ts/lib/Applicative";
+import { Applicative1 } from "fp-ts/lib/Applicative.js";
 import {
   Apply1,
   apFirst as apFirst_,
   apS as apS_,
   apSecond as apSecond_,
-} from "fp-ts/lib/Apply";
-import * as chainable from "fp-ts/lib/Chain";
-import { Either } from "fp-ts/lib/Either";
-import { Eq } from "fp-ts/lib/Eq";
+} from "fp-ts/lib/Apply.js";
+import * as chainable from "fp-ts/lib/Chain.js";
+import { Either } from "fp-ts/lib/Either.js";
+import { Eq } from "fp-ts/lib/Eq.js";
 import {
   PredicateWithIndex,
   RefinementWithIndex,
-} from "fp-ts/lib/FilterableWithIndex";
-import { FromIO1 } from "fp-ts/lib/FromIO";
+} from "fp-ts/lib/FilterableWithIndex.js";
+import { FromIO1 } from "fp-ts/lib/FromIO.js";
 import {
   Functor1,
   bindTo as bindTo_,
   flap as flap_,
   let as let_,
-} from "fp-ts/lib/Functor";
-import { FunctorWithIndex1 } from "fp-ts/lib/FunctorWithIndex";
-import { IO } from "fp-ts/lib/IO";
-import { Monad1 } from "fp-ts/lib/Monad";
-import { MonadIO1 } from "fp-ts/lib/MonadIO";
-import { Monoid } from "fp-ts/lib/Monoid";
-import { NaturalTransformation11 } from "fp-ts/lib/NaturalTransformation";
-import * as O from "fp-ts/lib/Option";
-import { Option } from "fp-ts/lib/Option";
-import { Pointed1 } from "fp-ts/lib/Pointed";
-import { Predicate } from "fp-ts/lib/Predicate";
-import * as RA from "fp-ts/lib/ReadonlyArray";
-import { Refinement } from "fp-ts/lib/Refinement";
-import { Unfoldable1 } from "fp-ts/lib/Unfoldable";
-import { identity, pipe } from "fp-ts/lib/function";
+} from "fp-ts/lib/Functor.js";
+import { FunctorWithIndex1 } from "fp-ts/lib/FunctorWithIndex.js";
+import { IO } from "fp-ts/lib/IO.js";
+import { Monad1 } from "fp-ts/lib/Monad.js";
+import { MonadIO1 } from "fp-ts/lib/MonadIO.js";
+import { Monoid } from "fp-ts/lib/Monoid.js";
+import { NaturalTransformation11 } from "fp-ts/lib/NaturalTransformation.js";
+import * as O from "fp-ts/lib/Option.js";
+import { Option } from "fp-ts/lib/Option.js";
+import { Pointed1 } from "fp-ts/lib/Pointed.js";
+import { Predicate } from "fp-ts/lib/Predicate.js";
+import * as RA from "fp-ts/lib/ReadonlyArray.js";
+import { Refinement } from "fp-ts/lib/Refinement.js";
+import { Unfoldable1 } from "fp-ts/lib/Unfoldable.js";
+import { identity, pipe } from "fp-ts/lib/function.js";
 import {
   asUnit as asUnit_,
   as as as_,
   dual,
   tapIO as tapIO_,
   tap as tap_,
-} from "./internal";
+} from "./internal.js";
 
 /**
  * @category type lambdas

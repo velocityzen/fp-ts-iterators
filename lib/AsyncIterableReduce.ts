@@ -1,9 +1,9 @@
 /**
  * @since 1.0.0
  */
-import * as O from "fp-ts/lib/Option";
-import * as T from "fp-ts/lib/Task";
-import * as internal from "./internalReduce";
+import * as O from "fp-ts/lib/Option.js";
+import * as T from "fp-ts/lib/Task.js";
+import * as internal from "./internalReduce.js";
 
 /**
  * @category sequencing

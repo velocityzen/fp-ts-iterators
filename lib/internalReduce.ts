@@ -1,7 +1,7 @@
-import { LazyArg } from "fp-ts/lib/function";
-import * as O from "fp-ts/lib/Option";
-import * as T from "fp-ts/lib/Task";
-import { restart } from "./internalRestart";
+import { LazyArg } from "fp-ts/lib/function.js";
+import * as O from "fp-ts/lib/Option.js";
+import * as T from "fp-ts/lib/Task.js";
+import { restart } from "./internalRestart.js";
 
 export function getAsyncIteratorNextTask<A>(
   iterable: AsyncIterable<A>,

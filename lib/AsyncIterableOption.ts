@@ -8,50 +8,53 @@
  *
  * @since 1.0.0
  */
-import { Applicative1 } from "fp-ts/lib/Applicative";
+import { Applicative1 } from "fp-ts/lib/Applicative.js";
 import {
   Apply1,
   apFirst as apFirst_,
   apS as apS_,
   apSecond as apSecond_,
-} from "fp-ts/lib/Apply";
-import * as chainable from "fp-ts/lib/Chain";
-import { Compactable1, compact as compact_ } from "fp-ts/lib/Compactable";
-import { Either } from "fp-ts/lib/Either";
+} from "fp-ts/lib/Apply.js";
+import * as chainable from "fp-ts/lib/Chain.js";
+import { Compactable1, compact as compact_ } from "fp-ts/lib/Compactable.js";
+import { Either } from "fp-ts/lib/Either.js";
 import {
   filterMap as filterMap_,
   filter as filter_,
-} from "fp-ts/lib/Filterable";
-import { FromEither1, fromEitherK as fromEitherK_ } from "fp-ts/lib/FromEither";
-import { FromIO1, fromIOK as fromIOK_ } from "fp-ts/lib/FromIO";
-import { FromTask1, fromTaskK as fromTaskK_ } from "fp-ts/lib/FromTask";
+} from "fp-ts/lib/Filterable.js";
+import {
+  FromEither1,
+  fromEitherK as fromEitherK_,
+} from "fp-ts/lib/FromEither.js";
+import { FromIO1, fromIOK as fromIOK_ } from "fp-ts/lib/FromIO.js";
+import { FromTask1, fromTaskK as fromTaskK_ } from "fp-ts/lib/FromTask.js";
 import {
   Functor1,
   bindTo as bindTo_,
   flap as flap_,
   let as let_,
-} from "fp-ts/lib/Functor";
-import { IO } from "fp-ts/lib/IO";
-import { Monad1 } from "fp-ts/lib/Monad";
-import { MonadIO1 } from "fp-ts/lib/MonadIO";
-import { MonadTask1 } from "fp-ts/lib/MonadTask";
-import { MonadThrow1 } from "fp-ts/lib/MonadThrow";
-import * as O from "fp-ts/lib/Option";
-import { Option } from "fp-ts/lib/Option";
-import * as OT from "fp-ts/lib/OptionT";
-import { Pointed1 } from "fp-ts/lib/Pointed";
-import { Predicate } from "fp-ts/lib/Predicate";
-import { Refinement } from "fp-ts/lib/Refinement";
-import * as T from "fp-ts/lib/Task";
-import { Task } from "fp-ts/lib/Task";
-import * as TE from "fp-ts/lib/TaskEither";
-import { TaskEither } from "fp-ts/lib/TaskEither";
-import * as TO from "fp-ts/lib/TaskOption";
-import { LazyArg, flow, identity, pipe } from "fp-ts/lib/function";
-import * as AI from "./AsyncIterable";
-import { AsyncIterableEither } from "./AsyncIterableEither";
-import { collectLimited } from "./internalReduce";
-import * as I from "./Iterable";
+} from "fp-ts/lib/Functor.js";
+import { IO } from "fp-ts/lib/IO.js";
+import { Monad1 } from "fp-ts/lib/Monad.js";
+import { MonadIO1 } from "fp-ts/lib/MonadIO.js";
+import { MonadTask1 } from "fp-ts/lib/MonadTask.js";
+import { MonadThrow1 } from "fp-ts/lib/MonadThrow.js";
+import * as O from "fp-ts/lib/Option.js";
+import { Option } from "fp-ts/lib/Option.js";
+import * as OT from "fp-ts/lib/OptionT.js";
+import { Pointed1 } from "fp-ts/lib/Pointed.js";
+import { Predicate } from "fp-ts/lib/Predicate.js";
+import { Refinement } from "fp-ts/lib/Refinement.js";
+import * as T from "fp-ts/lib/Task.js";
+import { Task } from "fp-ts/lib/Task.js";
+import * as TE from "fp-ts/lib/TaskEither.js";
+import { TaskEither } from "fp-ts/lib/TaskEither.js";
+import * as TO from "fp-ts/lib/TaskOption.js";
+import { LazyArg, flow, identity, pipe } from "fp-ts/lib/function.js";
+import * as AI from "./AsyncIterable.js";
+import { AsyncIterableEither } from "./AsyncIterableEither.js";
+import { collectLimited } from "./internalReduce.js";
+import * as I from "./Iterable.js";
 import {
   asUnit as asUnit_,
   as as as_,
@@ -59,11 +62,11 @@ import {
   tapIO as tapIO_,
   tapTask as tapTask_,
   tap as tap_,
-} from "./internal";
-import { tapEither as tapEither_ } from "./internalEither";
-import { flatMap as flatMap_ } from "./internalOption";
-import { restart } from "./internalRestart";
-import { TaskOption } from "fp-ts/lib/TaskOption";
+} from "./internal.js";
+import { tapEither as tapEither_ } from "./internalEither.js";
+import { flatMap as flatMap_ } from "./internalOption.js";
+import { restart } from "./internalRestart.js";
+import { TaskOption } from "fp-ts/lib/TaskOption.js";
 
 /**
  * @category model

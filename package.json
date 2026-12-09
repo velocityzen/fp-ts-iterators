@@ -2,16 +2,110 @@
   "name": "fp-ts-iterators",
   "version": "0.6.3",
   "description": "Functional Iterable and AsyncIterable",
+  "type": "commonjs",
   "main": "build/cjs/index.js",
   "module": "build/esm/index.js",
-  "types": "build/types/index.d.ts",
+  "types": "build/cjs/index.d.ts",
+  "exports": {
+    ".": {
+      "import": {
+        "types": "./build/esm/index.d.ts",
+        "default": "./build/esm/index.js"
+      },
+      "require": {
+        "types": "./build/cjs/index.d.ts",
+        "default": "./build/cjs/index.js"
+      }
+    },
+    "./AsyncGenerator": {
+      "import": {
+        "types": "./build/esm/AsyncGenerator.d.ts",
+        "default": "./build/esm/AsyncGenerator.js"
+      },
+      "require": {
+        "types": "./build/cjs/AsyncGenerator.d.ts",
+        "default": "./build/cjs/AsyncGenerator.js"
+      }
+    },
+    "./AsyncIterable": {
+      "import": {
+        "types": "./build/esm/AsyncIterable.d.ts",
+        "default": "./build/esm/AsyncIterable.js"
+      },
+      "require": {
+        "types": "./build/cjs/AsyncIterable.d.ts",
+        "default": "./build/cjs/AsyncIterable.js"
+      }
+    },
+    "./AsyncIterableEither": {
+      "import": {
+        "types": "./build/esm/AsyncIterableEither.d.ts",
+        "default": "./build/esm/AsyncIterableEither.js"
+      },
+      "require": {
+        "types": "./build/cjs/AsyncIterableEither.d.ts",
+        "default": "./build/cjs/AsyncIterableEither.js"
+      }
+    },
+    "./AsyncIterableOption": {
+      "import": {
+        "types": "./build/esm/AsyncIterableOption.d.ts",
+        "default": "./build/esm/AsyncIterableOption.js"
+      },
+      "require": {
+        "types": "./build/cjs/AsyncIterableOption.d.ts",
+        "default": "./build/cjs/AsyncIterableOption.js"
+      }
+    },
+    "./AsyncIterableReduce": {
+      "import": {
+        "types": "./build/esm/AsyncIterableReduce.d.ts",
+        "default": "./build/esm/AsyncIterableReduce.js"
+      },
+      "require": {
+        "types": "./build/cjs/AsyncIterableReduce.d.ts",
+        "default": "./build/cjs/AsyncIterableReduce.js"
+      }
+    },
+    "./Generator": {
+      "import": {
+        "types": "./build/esm/Generator.d.ts",
+        "default": "./build/esm/Generator.js"
+      },
+      "require": {
+        "types": "./build/cjs/Generator.d.ts",
+        "default": "./build/cjs/Generator.js"
+      }
+    },
+    "./Iterable": {
+      "import": {
+        "types": "./build/esm/Iterable.d.ts",
+        "default": "./build/esm/Iterable.js"
+      },
+      "require": {
+        "types": "./build/cjs/Iterable.d.ts",
+        "default": "./build/cjs/Iterable.js"
+      }
+    },
+    "./build/*.js": "./build/*.js",
+    "./build/*": "./build/*.js",
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "build"
+  ],
+  "sideEffects": false,
+  "engines": {
+    "node": ">=22"
+  },
   "scripts": {
     "docs": "docs-ts",
     "prebuild": "rimraf ./build",
     "build": "rimraf build && run-p build:*",
-    "build:cjs": "tsc --outDir build/cjs --target esnext --module commonjs ",
-    "build:esm": "tsc --outDir build/esm --target esnext --module esnext",
-    "build:types": "tsc --outDir build/types --target esnext --declaration --emitDeclarationOnly",
+    "postbuild": "node -e \"const fs = require('fs'); fs.writeFileSync('build/cjs/package.json', JSON.stringify({ type: 'commonjs' })); fs.writeFileSync('build/esm/package.json', JSON.stringify({ type: 'module' }))\"",
+    "check:package": "publint --strict && attw --pack . --profile node16 && node scripts/check-package.mjs",
+    "build:cjs": "tsc --outDir build/cjs --target esnext --module commonjs --declaration",
+    "build:esm": "tsc --outDir build/esm --target esnext --module esnext --declaration",
     "compile": "tsc -p tsconfig.eslint.json",
     "format": "prettier . --check",
     "compile:watch": "npm run compile -- --watch",
@@ -47,6 +141,7 @@
     "fp-ts": "^2.16.0"
   },
   "devDependencies": {
+    "@arethetypeswrong/cli": "0.18.5",
     "@eslint/js": "^10.0.1",
     "@faker-js/faker": "^10.6.0",
     "@hegeldev/hegel": "0.6.5",
@@ -58,6 +153,7 @@
     "jest-fp-ts-matchers": "^0.5.0",
     "npm-run-all2": "^9.1.0",
     "prettier": "^3.10.2",
+    "publint": "0.3.25",
     "release-it": "^21.2.0",
     "rimraf": "^6.1.4",
     "typescript": "~6.0.3",

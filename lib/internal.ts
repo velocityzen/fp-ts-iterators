@@ -6,7 +6,7 @@ import {
   Chain3,
   Chain3C,
   Chain4,
-} from "fp-ts/lib/Chain";
+} from "fp-ts/lib/Chain.js";
 import {
   FromIO,
   FromIO1,
@@ -15,7 +15,7 @@ import {
   FromIO3,
   FromIO3C,
   FromIO4,
-} from "fp-ts/lib/FromIO";
+} from "fp-ts/lib/FromIO.js";
 import {
   FromTask,
   FromTask1,
@@ -24,15 +24,15 @@ import {
   FromTask3,
   FromTask3C,
   FromTask4,
-} from "fp-ts/lib/FromTask";
+} from "fp-ts/lib/FromTask.js";
 import {
   Functor,
   Functor1,
   Functor2,
   Functor3,
   Functor4,
-} from "fp-ts/lib/Functor";
-import {
+} from "fp-ts/lib/Functor.js";
+import type {
   HKT,
   Kind,
   Kind2,
@@ -43,11 +43,11 @@ import {
   URIS3,
   URIS4,
 } from "fp-ts/lib/HKT";
-import { IO } from "fp-ts/lib/IO";
-import { Task } from "fp-ts/lib/Task";
-import { flow } from "fp-ts/lib/function";
+import { IO } from "fp-ts/lib/IO.js";
+import { Task } from "fp-ts/lib/Task.js";
+import { flow } from "fp-ts/lib/function.js";
 
-export * from "./internalGenerics";
+export * from "./internalGenerics.js";
 
 /** @internal */
 export function as<F extends URIS4>(

@@ -6,10 +6,10 @@ import {
   Chain3,
   Chain3C,
   Chain4,
-} from "fp-ts/lib/Chain";
-import * as E from "fp-ts/lib/Either";
-import { Either } from "fp-ts/lib/Either";
-import * as ET from "fp-ts/lib/EitherT";
+} from "fp-ts/lib/Chain.js";
+import * as E from "fp-ts/lib/Either.js";
+import { Either } from "fp-ts/lib/Either.js";
+import * as ET from "fp-ts/lib/EitherT.js";
 import {
   FromEither,
   FromEither1,
@@ -19,9 +19,9 @@ import {
   FromEither3C,
   FromEither4,
   fromEitherK,
-} from "fp-ts/lib/FromEither";
-import { Functor, Functor1, Functor2 } from "fp-ts/lib/Functor";
-import {
+} from "fp-ts/lib/FromEither.js";
+import { Functor, Functor1, Functor2 } from "fp-ts/lib/Functor.js";
+import type {
   HKT,
   HKT2,
   Kind,
@@ -33,9 +33,9 @@ import {
   URIS3,
   URIS4,
 } from "fp-ts/lib/HKT";
-import { Monad, Monad1, Monad2 } from "fp-ts/lib/Monad";
-import { pipe } from "fp-ts/lib/function";
-import { tap } from "./internal";
+import { Monad, Monad1, Monad2 } from "fp-ts/lib/Monad.js";
+import { pipe } from "fp-ts/lib/function.js";
+import { tap } from "./internal.js";
 
 /** @internal */
 export function tapEither<M extends URIS4>(
