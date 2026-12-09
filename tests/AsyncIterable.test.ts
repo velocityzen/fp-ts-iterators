@@ -1024,3 +1024,42 @@ describe("*WithIndex under parallel pulls (MM-1124)", () => {
     expect([...values].sort()).toStrictEqual([10, 30]);
   });
 });
+
+describe("tap variants keep the source order (MM-1126)", () => {
+  const delayed = (items: Array<number>, delays: Array<number>) => {
+    let cursor = 0;
+    return {
+      async *[Symbol.asyncIterator]() {
+        const i = cursor++;
+        if (i < items.length) {
+          await new Promise((resolve) => setTimeout(resolve, delays[i]));
+          yield items[i];
+        }
+      },
+    };
+  };
+
+  test("tapTask under toArrayPar", async () => {
+    const seen: Array<number> = [];
+    const values = await pipe(
+      delayed([1, 2, 3], [20, 0, 5]),
+      AI.tapTask((n: number) => T.fromIO(() => seen.push(n))),
+      AI.toArrayPar(3),
+    )();
+
+    expect(values).toStrictEqual([1, 2, 3]);
+    expect([...seen].sort()).toStrictEqual([1, 2, 3]);
+  });
+
+  test("tapIO under toArrayPar", async () => {
+    const seen: Array<number> = [];
+    const values = await pipe(
+      delayed([1, 2, 3], [20, 0, 5]),
+      AI.tapIO((n: number) => () => seen.push(n)),
+      AI.toArrayPar(3),
+    )();
+
+    expect(values).toStrictEqual([1, 2, 3]);
+    expect([...seen].sort()).toStrictEqual([1, 2, 3]);
+  });
+});

@@ -1047,3 +1047,59 @@ describe("*WithIndex counts every element (MM-1124)", () => {
     expect(seen).toStrictEqual([1, 2, 1, 2]);
   });
 });
+
+describe("tap variants (MM-1126)", () => {
+  test("tapErrorTaskEither keeps the Left unless the effect fails", async () => {
+    const values = await pipe(
+      AI.fromIterable<E.Either<string, number>>([
+        E.left("keep"),
+        E.left("replace"),
+        E.right(1),
+      ]),
+      AIE.tapErrorTaskEither((e: string) =>
+        e === "replace" ? TE.left("replaced") : TE.right(0),
+      ),
+      AI.toArraySeq(),
+    )();
+
+    expect(values).toStrictEqual([
+      E.left("keep"),
+      E.left("replaced"),
+      E.right(1),
+    ]);
+  });
+
+  test("tapEither turns a failed check into its Left", async () => {
+    const values = await pipe(
+      AIE.fromIterable([1, 2, 3]),
+      AIE.tapEither((n: number) => (n === 2 ? E.left("two") : E.right(n))),
+      AI.toArraySeq(),
+    )();
+
+    expect(values).toStrictEqual([E.right(1), E.left("two"), E.right(3)]);
+  });
+
+  test("tapTaskEither keeps the source order under toArrayPar", async () => {
+    let cursor = 0;
+    const delays = [20, 0, 5];
+    const source = {
+      async *[Symbol.asyncIterator]() {
+        const i = cursor++;
+        if (i < delays.length) {
+          await new Promise((resolve) => setTimeout(resolve, delays[i]));
+          yield E.right(i);
+        }
+      },
+    };
+
+    const values = await pipe(
+      source,
+      AIE.tapTaskEither((n: number) =>
+        n === 1 ? TE.left("one") : TE.right(n),
+      ),
+      AI.toArrayPar(3),
+    )();
+
+    expect(values).toStrictEqual([E.right(0), E.left("one"), E.right(2)]);
+  });
+});

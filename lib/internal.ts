@@ -17,15 +17,6 @@ import {
   FromIO4,
 } from "fp-ts/lib/FromIO.js";
 import {
-  FromTask,
-  FromTask1,
-  FromTask2,
-  FromTask2C,
-  FromTask3,
-  FromTask3C,
-  FromTask4,
-} from "fp-ts/lib/FromTask.js";
-import {
   Functor,
   Functor1,
   Functor2,
@@ -44,7 +35,6 @@ import type {
   URIS4,
 } from "fp-ts/lib/HKT";
 import { IO } from "fp-ts/lib/IO.js";
-import { Task } from "fp-ts/lib/Task.js";
 import { flow } from "fp-ts/lib/function.js";
 
 export * from "./internalGenerics.js";
@@ -187,57 +177,4 @@ export function tapIO<M>(
 ): <A, B>(self: HKT<M, A>, f: (a: A) => IO<B>) => HKT<M, A> {
   const chainFirstM = tap(M);
   return (self, f) => chainFirstM(self, flow(f, F.fromIO));
-}
-
-/** @internal */
-export function tapTask<M extends URIS4>(
-  F: FromTask4<M>,
-  M: Chain4<M>,
-): <S, R, E, A, B>(
-  self: Kind4<M, S, R, E, A>,
-  f: (a: A) => Task<B>,
-) => Kind4<M, S, R, E, A>;
-/** @internal */
-export function tapTask<M extends URIS3>(
-  F: FromTask3<M>,
-  M: Chain3<M>,
-): <R, E, A, B>(
-  self: Kind3<M, R, E, A>,
-  f: (a: A) => Task<B>,
-) => Kind3<M, R, E, A>;
-/** @internal */
-export function tapTask<M extends URIS3, E>(
-  F: FromTask3C<M, E>,
-  M: Chain3C<M, E>,
-): <R, A, B>(
-  self: Kind3<M, R, E, A>,
-  f: (a: A) => Task<B>,
-) => Kind3<M, R, E, A>;
-/** @internal */
-export function tapTask<M extends URIS2>(
-  F: FromTask2<M>,
-  M: Chain2<M>,
-): <E, A, B>(self: Kind2<M, E, A>, f: (a: A) => Task<B>) => Kind2<M, E, A>;
-/** @internal */
-export function tapTask<M extends URIS2, E>(
-  F: FromTask2C<M, E>,
-  M: Chain2C<M, E>,
-): <A, B>(self: Kind2<M, E, A>, f: (a: A) => Task<B>) => Kind2<M, E, A>;
-/** @internal */
-export function tapTask<M extends URIS>(
-  F: FromTask1<M>,
-  M: Chain1<M>,
-): <A, B>(self: Kind<M, A>, f: (a: A) => Task<B>) => Kind<M, A>;
-/** @internal */
-export function tapTask<M>(
-  F: FromTask<M>,
-  M: Chain<M>,
-): <A, B>(self: HKT<M, A>, f: (a: A) => Task<B>) => HKT<M, A>;
-/** @internal */
-export function tapTask<M>(
-  F: FromTask<M>,
-  M: Chain<M>,
-): <A, B>(self: HKT<M, A>, f: (a: A) => Task<B>) => HKT<M, A> {
-  const tapM = tap(M);
-  return (self, f) => tapM(self, flow(f, F.fromTask));
 }

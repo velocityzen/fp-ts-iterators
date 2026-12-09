@@ -60,20 +60,12 @@ import {
   reduceUntilWithIndexLimitedLazy,
 } from "./internalReduce.js";
 import * as I from "./Iterable.js";
-import {
-  asUnit as asUnit_,
-  as as as_,
-  dual,
-  tapIO as tapIO_,
-  tapTask as tapTask_,
-  tap as tap_,
-} from "./internal.js";
+import { asUnit as asUnit_, as as as_, dual, tap as tap_ } from "./internal.js";
 
 import {
   flatMap as flatMap_,
   mapBoth as mapBoth_,
   mapError as mapError_,
-  tapEither as tapEither_,
   tapError as tapError_,
 } from "./internalEither.js";
 import { pullEach } from "./internalPull.js";
@@ -1137,7 +1129,17 @@ export const tapTask: {
     self: AsyncIterableEither<E, A>,
     f: (a: A) => T.Task<_>,
   ): AsyncIterableEither<E, A>;
-} = dual(2, tapTask_(FromTask, Chain));
+} = dual(
+  2,
+  <E, A, _>(
+    self: AsyncIterableEither<E, A>,
+    f: (a: A) => T.Task<_>,
+  ): AsyncIterableEither<E, A> =>
+    pipe(
+      self,
+      flatMapTask((a: A) => pipe(f(a), T.as(a))),
+    ),
+);
 
 /**
  * @category combinators
@@ -1156,7 +1158,11 @@ export const tapTaskEither: {
   <E1, A, E2, _>(
     self: AsyncIterableEither<E1, A>,
     f: (a: A) => TE.TaskEither<E2, _>,
-  ): AsyncIterableEither<E1 | E2, A> => tap(self, fromTaskEitherK(f)),
+  ): AsyncIterableEither<E1 | E2, A> =>
+    pipe(
+      self,
+      flatMapTaskEither((a: A) => pipe(f(a), TE.as(a))),
+    ),
 );
 
 /**
@@ -1171,7 +1177,20 @@ export const tapIO: {
     self: AsyncIterableEither<E, A>,
     f: (a: A) => IO<_>,
   ): AsyncIterableEither<E, A>;
-} = dual(2, tapIO_(FromIO, Chain));
+} = dual(
+  2,
+  <E, A, _>(
+    self: AsyncIterableEither<E, A>,
+    f: (a: A) => IO<_>,
+  ): AsyncIterableEither<E, A> =>
+    pipe(
+      self,
+      map((a: A) => {
+        f(a)();
+        return a;
+      }),
+    ),
+);
 
 /**
  * @category combinators
@@ -1185,7 +1204,14 @@ export const tapEither: {
     self: AsyncIterableEither<E1, A>,
     f: (a: A) => Either<E2, _>,
   ): AsyncIterableEither<E1 | E2, A>;
-} = dual(2, tapEither_(FromEither, Chain));
+} = dual(
+  2,
+  <E1, A, E2, _>(
+    self: AsyncIterableEither<E1, A>,
+    f: (a: A) => Either<E2, _>,
+  ): AsyncIterableEither<E1 | E2, A> =>
+    pipe(self, AI.map(E.flatMap((a: A) => pipe(f(a), E.as(a))))),
+);
 
 /**
  * Returns an effect that effectfully "peeks" at the failure of this effect.
@@ -1209,9 +1235,17 @@ export const tapError: {
  */
 export const tapErrorIO: <E, B>(
   onLeft: (e: E) => IO<B>,
-) => <A>(ma: AsyncIterableEither<E, A>) => AsyncIterableEither<E, A> = (
-  onLeft,
-) => tapError(fromIOK(onLeft));
+) => <A>(ma: AsyncIterableEither<E, A>) => AsyncIterableEither<E, A> =
+  (onLeft) => (ma) =>
+    pipe(
+      ma,
+      AI.map((ea) => {
+        if (E.isLeft(ea)) {
+          onLeft(ea.left)();
+        }
+        return ea;
+      }),
+    );
 
 /**
  * @category error handling
@@ -1219,9 +1253,15 @@ export const tapErrorIO: <E, B>(
  */
 export const tapErrorTask: <E, B>(
   onLeft: (e: E) => T.Task<B>,
-) => <A>(ma: AsyncIterableEither<E, A>) => AsyncIterableEither<E, A> = (
-  onLeft,
-) => tapError(fromTaskK(onLeft));
+) => <A>(ma: AsyncIterableEither<E, A>) => AsyncIterableEither<E, A> =
+  <E, B>(onLeft: (e: E) => T.Task<B>) =>
+  <A>(ma: AsyncIterableEither<E, A>): AsyncIterableEither<E, A> =>
+    pipe(
+      ma,
+      AI.flatMapTask((ea): T.Task<Either<E, A>> =>
+        E.isLeft(ea) ? pipe(onLeft(ea.left), T.as(ea)) : T.of(ea),
+      ),
+    );
 
 /**
  * @category error handling
@@ -1229,9 +1269,25 @@ export const tapErrorTask: <E, B>(
  */
 export const tapErrorTaskEither: <E1, E2, B>(
   onLeft: (e: E1) => TE.TaskEither<E2, B>,
-) => <A>(ma: AsyncIterableEither<E1, A>) => AsyncIterableEither<E1 | E2, A> = (
-  onLeft,
-) => tapError(fromTaskEitherK(onLeft));
+) => <A>(ma: AsyncIterableEither<E1, A>) => AsyncIterableEither<E1 | E2, A> =
+  <E1, E2, B>(onLeft: (e: E1) => TE.TaskEither<E2, B>) =>
+  <A>(ma: AsyncIterableEither<E1, A>): AsyncIterableEither<E1 | E2, A> =>
+    pipe(
+      ma,
+      AI.flatMapTask((ea): T.Task<Either<E1 | E2, A>> =>
+        E.isLeft(ea)
+          ? pipe(
+              onLeft(ea.left),
+              T.map(
+                E.match(
+                  (e2): Either<E1 | E2, A> => E.left(e2),
+                  () => ea,
+                ),
+              ),
+            )
+          : T.of(ea),
+      ),
+    );
 
 /**
  * Less strict version of [`flatten`](#flatten).

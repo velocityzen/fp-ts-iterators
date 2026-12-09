@@ -17,7 +17,7 @@ import {
 } from "fp-ts/lib/Apply.js";
 import * as chainable from "fp-ts/lib/Chain.js";
 import { Compactable1, compact as compact_ } from "fp-ts/lib/Compactable.js";
-import { Either } from "fp-ts/lib/Either.js";
+import { Either, isLeft } from "fp-ts/lib/Either.js";
 import {
   filterMap as filterMap_,
   filter as filter_,
@@ -55,15 +55,7 @@ import * as AI from "./AsyncIterable.js";
 import { AsyncIterableEither } from "./AsyncIterableEither.js";
 import { collectLimited } from "./internalReduce.js";
 import * as I from "./Iterable.js";
-import {
-  asUnit as asUnit_,
-  as as as_,
-  dual,
-  tapIO as tapIO_,
-  tapTask as tapTask_,
-  tap as tap_,
-} from "./internal.js";
-import { tapEither as tapEither_ } from "./internalEither.js";
+import { asUnit as asUnit_, as as as_, dual, tap as tap_ } from "./internal.js";
 import { flatMap as flatMap_ } from "./internalOption.js";
 import { restart } from "./internalRestart.js";
 import { TaskOption } from "fp-ts/lib/TaskOption.js";
@@ -750,7 +742,17 @@ export const tapEither: {
     self: AsyncIterableOption<A>,
     f: (a: A) => Either<E, _>,
   ): AsyncIterableOption<A>;
-} = /*#__PURE__*/ dual(2, tapEither_(FromEither, Chain));
+} = /*#__PURE__*/ dual(
+  2,
+  <A, E, _>(
+    self: AsyncIterableOption<A>,
+    f: (a: A) => Either<E, _>,
+  ): AsyncIterableOption<A> =>
+    pipe(
+      self,
+      AI.map(O.flatMap((a: A) => (isLeft(f(a)) ? O.none : O.some(a)))),
+    ),
+);
 
 /**
  * @category combinators
@@ -764,7 +766,20 @@ export const tapIO: {
     self: AsyncIterableOption<A>,
     f: (a: A) => IO<_>,
   ): AsyncIterableOption<A>;
-} = /*#__PURE__*/ dual(2, tapIO_(FromIO, Chain));
+} = /*#__PURE__*/ dual(
+  2,
+  <A, _>(
+    self: AsyncIterableOption<A>,
+    f: (a: A) => IO<_>,
+  ): AsyncIterableOption<A> =>
+    pipe(
+      self,
+      map((a: A) => {
+        f(a)();
+        return a;
+      }),
+    ),
+);
 
 /**
  * @category combinators
@@ -778,7 +793,17 @@ export const tapTask: {
     self: AsyncIterableOption<A>,
     f: (a: A) => Task<_>,
   ): AsyncIterableOption<A>;
-} = /*#__PURE__*/ dual(2, tapTask_(FromTask, Chain));
+} = /*#__PURE__*/ dual(
+  2,
+  <A, _>(
+    self: AsyncIterableOption<A>,
+    f: (a: A) => Task<_>,
+  ): AsyncIterableOption<A> =>
+    pipe(
+      self,
+      flatMapTask((a: A) => pipe(f(a), T.as(a))),
+    ),
+);
 
 /**
  * @category combinators
@@ -797,7 +822,11 @@ export const tapTaskEither: {
   <A, _E, _B>(
     self: AsyncIterableOption<A>,
     f: (a: A) => TaskEither<_E, _B>,
-  ): AsyncIterableOption<A> => tap(self, fromTaskEitherK(f)),
+  ): AsyncIterableOption<A> =>
+    pipe(
+      self,
+      flatMapTaskEither((a: A) => pipe(f(a), TE.as(a))),
+    ),
 );
 
 /**
@@ -817,12 +846,13 @@ export const tapTaskOption: {
   <A, _>(
     self: AsyncIterableOption<A>,
     f: (a: A) => TaskOption<_>,
-  ): AsyncIterableOption<A> => tap(self, fromTaskOptionK(f)),
+  ): AsyncIterableOption<A> =>
+    pipe(
+      self,
+      flatMapTaskOption((a: A) => pipe(f(a), TO.as(a))),
+    ),
 );
 
-// -------------------------------------------------------------------------------------
-// do notation
-// -------------------------------------------------------------------------------------
 /**
  * @category do notation
  * @since 1.0.0

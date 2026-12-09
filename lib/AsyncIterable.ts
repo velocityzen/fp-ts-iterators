@@ -57,14 +57,7 @@ import {
 import * as I from "./Iterable.js";
 import { fromAsyncIterator, pullEach } from "./internalPull.js";
 import { restart, restartable } from "./internalRestart.js";
-import {
-  asUnit as asUnit_,
-  as as as_,
-  dual,
-  tapIO as tapIO_,
-  tapTask as tapTask_,
-  tap as tap_,
-} from "./internal.js";
+import { asUnit as asUnit_, as as as_, dual, tap as tap_ } from "./internal.js";
 
 /**
  * @category type lambdas
@@ -1182,7 +1175,14 @@ export const tap: {
 export const tapTask: {
   <A, _>(f: (a: A) => T.Task<_>): (self: AsyncIterable<A>) => AsyncIterable<A>;
   <A, _>(self: AsyncIterable<A>, f: (a: A) => T.Task<_>): AsyncIterable<A>;
-} = /*#__PURE__*/ dual(2, tapTask_(FromTask, Chain));
+} = /*#__PURE__*/ dual(
+  2,
+  <A, _>(self: AsyncIterable<A>, f: (a: A) => T.Task<_>): AsyncIterable<A> =>
+    pipe(
+      self,
+      flatMapTask((a: A) => pipe(f(a), T.as(a))),
+    ),
+);
 
 /**
  * @category combinators
@@ -1191,11 +1191,18 @@ export const tapTask: {
 export const tapIO: {
   <A, _>(f: (a: A) => IO<_>): (self: AsyncIterable<A>) => AsyncIterable<A>;
   <A, _>(self: AsyncIterable<A>, f: (a: A) => IO<_>): AsyncIterable<A>;
-} = /*#__PURE__*/ dual(2, tapIO_(FromIO, Chain));
+} = /*#__PURE__*/ dual(
+  2,
+  <A, _>(self: AsyncIterable<A>, f: (a: A) => IO<_>): AsyncIterable<A> =>
+    pipe(
+      self,
+      map((a: A) => {
+        f(a)();
+        return a;
+      }),
+    ),
+);
 
-// -------------------------------------------------------------------------------------
-// do notation
-// -------------------------------------------------------------------------------------
 /**
  * Every consumer built from it (a combinator or a fold) gets its own copy,
  * so one such source can start any number of pipelines.

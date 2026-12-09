@@ -653,3 +653,23 @@ describe("AsyncIterableOption folds stop at the first None", () => {
     expect(values).toStrictEqual([1, 2]);
   });
 });
+
+describe("tap variants (MM-1126)", () => {
+  test("tapEither and tapTaskOption turn a failed check into None", async () => {
+    expect(
+      await pipe(
+        AIO.fromIterable([1, 2, 3]),
+        AIO.tapEither((n: number) => (n === 2 ? E.left("two") : E.right(n))),
+        AI.toArraySeq(),
+      )(),
+    ).toStrictEqual([O.some(1), O.none, O.some(3)]);
+
+    expect(
+      await pipe(
+        AIO.fromIterable([1, 2, 3]),
+        AIO.tapTaskOption((n: number) => (n === 3 ? TO.none : TO.some(n))),
+        AI.toArraySeq(),
+      )(),
+    ).toStrictEqual([O.some(1), O.some(2), O.none]);
+  });
+});
