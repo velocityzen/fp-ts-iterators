@@ -86,9 +86,8 @@ describe("reuse", () => {
 });
 
 // MM-1095: Do is `of({})`, and `of` returns a single native async generator,
-// so the first pipeline built from Do consumes it for every later one. The
-// second pipeline then hangs, because bind over an empty source never settles
-// (MM-1111). Flip to `test` when MM-1095 is fixed.
+// so the first pipeline built from Do consumes it for every later one, and the
+// second pipeline comes back empty. Flip to `test` when MM-1095 is fixed.
 describe("Do can start two pipelines (MM-1095)", () => {
   test.fails("AsyncIterable", async () => {
     const build = () =>

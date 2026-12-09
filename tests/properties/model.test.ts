@@ -14,7 +14,6 @@ import {
   drawFunction,
   drawPredicate,
   limits,
-  nonEmptyValues,
   pullSource,
   sorted,
   values,
@@ -83,7 +82,7 @@ describe("AsyncIterable agrees with Array", () => {
 
   test("flatMap", () =>
     hegel.testAsync(async (tc) => {
-      const xs = tc.draw(nonEmptyValues, "xs");
+      const xs = tc.draw(values, "xs");
       const g = drawExpansion(tc);
       const source = pullSource(xs, delaysFor(tc, xs.length));
 
@@ -100,7 +99,7 @@ describe("AsyncIterable agrees with Array", () => {
 
   test("flatMapIterable", () =>
     hegel.testAsync(async (tc) => {
-      const xs = tc.draw(nonEmptyValues, "xs");
+      const xs = tc.draw(values, "xs");
       const g = drawExpansion(tc);
       const source = pullSource(xs, delaysFor(tc, xs.length));
 
@@ -166,7 +165,7 @@ describe("parallel folds collect every element", () => {
 
   test("flatMap under toArrayPar, ignoring order", () =>
     hegel.testAsync(async (tc) => {
-      const xs = tc.draw(nonEmptyValues, "xs");
+      const xs = tc.draw(values, "xs");
       const g = drawExpansion(tc);
       const limit = tc.draw(limits, "limit");
       const source = pullSource(xs, delaysFor(tc, xs.length));
@@ -184,10 +183,9 @@ describe("parallel folds collect every element", () => {
 
   // MM-1098: toArrayPar is documented as order-preserving but returns
   // completion order. Flip to `test` when that ticket is fixed.
-  // MM-1111: flatMap, and everything built on it, never settles on an empty
-  // source. The flatMap properties above draw non-empty sources until then.
-  // Flip to `test` and drop `nonEmptyValues` there when MM-1111 is fixed.
-  test.fails.each([
+  // MM-1111: flatMap, and everything built on it, used to hang on an empty
+  // source.
+  test.each([
     ["flatMap", AI.flatMap((a: number) => AI.of(a))],
     ["flatMapIterable", AI.flatMapIterable((a: number) => [a])],
     ["tap", AI.tap((a: number) => AI.of(a))],

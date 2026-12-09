@@ -15,11 +15,6 @@ export const values = gs.arrays(gs.integers({ minValue: -20, maxValue: 20 }), {
   maxSize: 8,
 });
 
-export const nonEmptyValues = gs.arrays(
-  gs.integers({ minValue: -20, maxValue: 20 }),
-  { minSize: 1, maxSize: 8 },
-);
-
 export const limits = gs.integers({ minValue: 1, maxValue: 6 });
 
 /** Per-element delays, counted in macrotask hops so runs stay deterministic. */

@@ -430,6 +430,9 @@ export const flatMap =
       }
 
       if (toBufferQueue.length === 0) {
+        // nothing left to read: answer the waiting pulls, with None if
+        // nothing else is in flight
+        dispatchFromBuffer();
         return;
       }
 

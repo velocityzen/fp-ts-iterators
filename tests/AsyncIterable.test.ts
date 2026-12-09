@@ -646,3 +646,50 @@ describe("AsyncIterable", () => {
     expect(ref).toStrictEqual([1, 2, 3]);
   });
 });
+
+describe("flatMap over an empty source (MM-1111)", () => {
+  test.each([
+    ["flatMap", AI.flatMap((a: number) => AI.of(a))],
+    ["flatMapIterable", AI.flatMapIterable((a: number) => [a])],
+    ["tap", AI.tap((a: number) => AI.of(a))],
+  ] as const)("%s settles with nothing", async (_, f) => {
+    const values = await pipe(
+      AI.fromIterable<number>([]),
+      f,
+      AI.toArraySeq(),
+    )();
+
+    expect(values).toStrictEqual([]);
+  });
+
+  test("flatten settles with nothing", async () => {
+    const values = await pipe(
+      AI.fromIterable<AsyncIterable<number>>([]),
+      AI.flatten,
+      AI.toArraySeq(),
+    )();
+
+    expect(values).toStrictEqual([]);
+  });
+
+  test("bind settles with nothing", async () => {
+    const values = await pipe(
+      AI.fromIterable<number>([]),
+      AI.bindTo("a"),
+      AI.bind("b", ({ a }) => AI.of(a)),
+      AI.toArraySeq(),
+    )();
+
+    expect(values).toStrictEqual([]);
+  });
+
+  test("a pull after the end settles", async () => {
+    const output = pipe(
+      AI.fromIterable([1]),
+      AI.flatMap((a: number) => AI.of(a * 10)),
+    );
+
+    expect(await AI.toArraySeq<number>()(output)()).toStrictEqual([10]);
+    expect(await AI.toArraySeq<number>()(output)()).toStrictEqual([]);
+  });
+});

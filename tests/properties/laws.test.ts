@@ -7,7 +7,6 @@ import {
   drawExpansion,
   drawFunction,
   limits,
-  nonEmptyValues,
   pullSource,
   sorted,
   values,
@@ -17,19 +16,8 @@ import {
 // Property 4 of MM-1101: the AsyncIterable instances obey the type-class
 // laws, comparing both sides with toArraySeq. Sources are single-use, so each
 // side builds its own.
-//
-// Until MM-1111 is fixed (flatMap never settles on an empty source), the
-// flatMap laws draw non-empty sources and expansions of at least one element.
 
 const run = <A>(fa: AsyncIterable<A>) => withDeadline(AI.toArraySeq<A>()(fa)());
-
-function drawNonEmptyExpansion(tc: hegel.TestCase, label: string) {
-  const g = drawExpansion(tc, label);
-  return (n: number) => {
-    const out = g(n);
-    return out.length > 0 ? out : [n];
-  };
-}
 
 describe("Functor", () => {
   test("identity", () =>
@@ -67,7 +55,7 @@ describe("Monad", () => {
 
   test("right identity", () =>
     hegel.testAsync(async (tc) => {
-      const xs = tc.draw(nonEmptyValues, "xs");
+      const xs = tc.draw(values, "xs");
 
       expect(
         await run(
@@ -81,8 +69,8 @@ describe("Monad", () => {
 
   test("associativity", () =>
     hegel.testAsync(async (tc) => {
-      const xs = tc.draw(nonEmptyValues, "xs");
-      const fx = drawNonEmptyExpansion(tc, "f");
+      const xs = tc.draw(values, "xs");
+      const fx = drawExpansion(tc, "f");
       const gx = drawExpansion(tc, "g");
       const f = (n: number) => pullSource(fx(n));
       const g = (n: number) => pullSource(gx(n));
@@ -139,7 +127,7 @@ describe("Apply", () => {
   // what flatMap gives. Flip to `test` when MM-1102 is fixed.
   test.fails("ap agrees with flatMap (MM-1102)", () =>
     hegel.testAsync(async (tc) => {
-      const xs = tc.draw(nonEmptyValues, "xs");
+      const xs = tc.draw(values, "xs");
       const fs = drawFunctions(tc);
 
       expect(
