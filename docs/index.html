@@ -92,10 +92,15 @@ function). Results go out to <code>for await</code> through <code>AI.toAsyncGene
   console<span class="tok-punctuation">.</span><span class="tok-function">log</span><span class="tok-punctuation">(</span>line<span class="tok-punctuation">)</span><span class="tok-punctuation">;</span>
 <span class="tok-punctuation">}</span></code></pre>
 <ul>
-<li><strong>Errors</strong> from a source reject the fold with &quot;This should never have
+<li><p>**<code>partition</code> splits one read in two.** Both halves of <code>partition</code>,
+<code>partitionMap</code> and <code>separate</code> pull from one shared read of the source, so a
+single-use source can be split. An element read for the other half waits in
+a buffer until that half takes it: read both halves, or the unread one&#39;s
+elements stay in memory.</p></li>
+<li><p><strong>Errors</strong> from a source reject the fold with &quot;This should never have
 happened&quot;, the original error as its <code>cause</code>. Wrap a source that can fail
 with <code>AsyncIterableEither.tryCatch</code> or <code>AsyncIterableOption.tryCatch</code> to get
-them as values.</li>
+them as values.</p></li>
 </ul>
 <h1 id="folds">Folds</h1>
 <p>A pipeline runs when a fold pulls it. Each fold comes in two versions:</p>

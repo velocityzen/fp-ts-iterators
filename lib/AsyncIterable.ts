@@ -15,9 +15,12 @@ import {
   apSecond as apSecond_,
 } from "fp-ts/lib/Apply.js";
 import * as chainable from "fp-ts/lib/Chain.js";
+import { Compactable1 } from "fp-ts/lib/Compactable.js";
 import { Either } from "fp-ts/lib/Either.js";
 import { Eq } from "fp-ts/lib/Eq.js";
+import { Filterable1 } from "fp-ts/lib/Filterable.js";
 import {
+  FilterableWithIndex1,
   PredicateWithIndex,
   RefinementWithIndex,
 } from "fp-ts/lib/FilterableWithIndex.js";
@@ -39,6 +42,7 @@ import * as O from "fp-ts/lib/Option.js";
 import { Pointed1 } from "fp-ts/lib/Pointed.js";
 import { Predicate } from "fp-ts/lib/Predicate.js";
 import { Refinement } from "fp-ts/lib/Refinement.js";
+import { Separated } from "fp-ts/lib/Separated.js";
 import * as T from "fp-ts/lib/Task.js";
 import { Unfoldable1 } from "fp-ts/lib/Unfoldable.js";
 import { Zero1, guard as guard_ } from "fp-ts/lib/Zero.js";
@@ -59,6 +63,7 @@ import {
 import * as I from "./Iterable.js";
 import { consume, fromPull, restartable } from "./internalProtocol.js";
 import { fromAsyncIterator, pullFilterMap } from "./internalPull.js";
+import { splitAsync } from "./internalSplit.js";
 import { asUnit as asUnit_, as as as_, dual, tap as tap_ } from "./internal.js";
 
 /**
@@ -1370,6 +1375,158 @@ export const lefts = <E, A>(
   fa: AsyncIterable<Either<E, A>>,
 ): AsyncIterable<E> =>
   pullFilterMap(fa, (_, a) => (a._tag === "Left" ? O.some(a.left) : O.none));
+
+/**
+ * Splits the iterable in two with one read of it: `left` gets the values `f`
+ * gives as `Left`, `right` those it gives as `Right`. The index is the order
+ * the element's read of the source started in, its position in the source
+ * for a source read directly.
+ *
+ * Both halves pull from the one read. A pull on a half takes the oldest
+ * element read for it, or reads the source until one comes; elements it
+ * reads for the other half wait in a buffer until that half takes them. A
+ * half that is read far ahead of the other, or the other never read, keeps
+ * the other's elements in memory. A half ends once the source has ended and
+ * no read of it is still running. An error from the source or from `f`
+ * rejects one pull, of whichever half has waited longest, and the halves go
+ * on.
+ *
+ * With one pull at a time across both halves, each half has its elements in
+ * source order. With parallel pulls they come as their reads finish, as with
+ * [`filter`](#filter).
+ *
+ * @category filtering
+ * @since 1.0.0
+ */
+export const partitionMapWithIndex =
+  <A, B, C>(f: (i: number, a: A) => Either<B, C>) =>
+  (fa: AsyncIterable<A>): Separated<AsyncIterable<B>, AsyncIterable<C>> => {
+    const [left, right] = splitAsync(fa, (i, a: A) => {
+      const bc = f(i, a);
+      return bc._tag === "Left"
+        ? [O.some(bc.left), O.none]
+        : [O.none, O.some(bc.right)];
+    });
+    return { left, right };
+  };
+
+/**
+ * Splits the iterable in two with one read of it. See
+ * [`partitionMapWithIndex`](#partitionmapwithindex).
+ *
+ * @category filtering
+ * @since 1.0.0
+ */
+export const partitionMap = <A, B, C>(f: (a: A) => Either<B, C>) =>
+  partitionMapWithIndex<A, B, C>((_, a) => f(a));
+
+/**
+ * Splits the iterable in two with one read of it: `left` gets the elements
+ * that fail the predicate, `right` those that pass. See
+ * [`partitionMapWithIndex`](#partitionmapwithindex).
+ *
+ * @category filtering
+ * @since 1.0.0
+ */
+export const partitionWithIndex: {
+  <A, B extends A>(
+    refinementWithIndex: RefinementWithIndex<number, A, B>,
+  ): (fa: AsyncIterable<A>) => Separated<AsyncIterable<A>, AsyncIterable<B>>;
+  <A>(
+    predicateWithIndex: PredicateWithIndex<number, A>,
+  ): <B extends A>(
+    fb: AsyncIterable<B>,
+  ) => Separated<AsyncIterable<B>, AsyncIterable<B>>;
+  <A>(
+    predicateWithIndex: PredicateWithIndex<number, A>,
+  ): (fa: AsyncIterable<A>) => Separated<AsyncIterable<A>, AsyncIterable<A>>;
+} =
+  <A>(predicateWithIndex: PredicateWithIndex<number, A>) =>
+  (fa: AsyncIterable<A>): Separated<AsyncIterable<A>, AsyncIterable<A>> => {
+    const [left, right] = splitAsync(fa, (i, a: A) =>
+      predicateWithIndex(i, a) ? [O.none, O.some(a)] : [O.some(a), O.none],
+    );
+    return { left, right };
+  };
+
+/**
+ * Splits the iterable in two with one read of it: `left` gets the elements
+ * that fail the predicate, `right` those that pass. See
+ * [`partitionMapWithIndex`](#partitionmapwithindex).
+ *
+ * @category filtering
+ * @since 1.0.0
+ */
+export const partition: {
+  <A, B extends A>(
+    refinement: Refinement<A, B>,
+  ): (fa: AsyncIterable<A>) => Separated<AsyncIterable<A>, AsyncIterable<B>>;
+  <A>(
+    predicate: Predicate<A>,
+  ): <B extends A>(
+    fb: AsyncIterable<B>,
+  ) => Separated<AsyncIterable<B>, AsyncIterable<B>>;
+  <A>(
+    predicate: Predicate<A>,
+  ): (fa: AsyncIterable<A>) => Separated<AsyncIterable<A>, AsyncIterable<A>>;
+} = <A>(predicate: Predicate<A>) =>
+  partitionWithIndex<A>((_, a) => predicate(a));
+
+/**
+ * Splits an iterable of `Either`s into its `Left` and its `Right` values,
+ * with one read of it. See [`partitionMapWithIndex`](#partitionmapwithindex).
+ *
+ * @category filtering
+ * @since 1.0.0
+ */
+export const separate: <A, B>(
+  fa: AsyncIterable<Either<A, B>>,
+) => Separated<AsyncIterable<A>, AsyncIterable<B>> =
+  /*#__PURE__*/ partitionMap(identity);
+
+/**
+ * @category instances
+ * @since 1.0.0
+ */
+export const Compactable: Compactable1<URI> = {
+  URI,
+  compact,
+  separate,
+};
+
+/**
+ * @category instances
+ * @since 1.0.0
+ */
+export const Filterable: Filterable1<URI> = {
+  ...Functor,
+  ...Compactable,
+  filter: <A>(fa: AsyncIterable<A>, predicate: Predicate<A>) =>
+    filter(predicate)(fa),
+  filterMap: (fa, f) => filterMap(f)(fa),
+  partition: <A>(fa: AsyncIterable<A>, predicate: Predicate<A>) =>
+    partition(predicate)(fa),
+  partitionMap: (fa, f) => partitionMap(f)(fa),
+};
+
+/**
+ * @category instances
+ * @since 1.0.0
+ */
+export const FilterableWithIndex: FilterableWithIndex1<URI, number> = {
+  ...Filterable,
+  ...FunctorWithIndex,
+  filterWithIndex: <A>(
+    fa: AsyncIterable<A>,
+    predicateWithIndex: PredicateWithIndex<number, A>,
+  ) => filterWithIndex(predicateWithIndex)(fa),
+  filterMapWithIndex: (fa, f) => filterMapWithIndex(f)(fa),
+  partitionWithIndex: <A>(
+    fa: AsyncIterable<A>,
+    predicateWithIndex: PredicateWithIndex<number, A>,
+  ) => partitionWithIndex(predicateWithIndex)(fa),
+  partitionMapWithIndex: (fa, f) => partitionMapWithIndex(f)(fa),
+};
 
 /**
  * Creates a new `AsyncIterable` removing duplicate elements, keeping the first occurrence of an element, based on a `Eq<A>`.

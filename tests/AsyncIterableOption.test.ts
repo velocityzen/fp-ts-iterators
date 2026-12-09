@@ -979,3 +979,84 @@ describe("AsyncIterableOption Alt and Zero", () => {
     ).toStrictEqual([O.some(10), O.some(20), O.none]);
   });
 });
+
+describe("AsyncIterableOption partition and separate", () => {
+  const stream = <A>(items: ReadonlyArray<O.Option<A>>) =>
+    AI.fromIterable(items);
+
+  test("partition sends each None to both halves", async () => {
+    const { left, right } = pipe(
+      stream([O.some(1), O.none, O.some(3)]),
+      AIO.partition((n: number) => n > 2),
+    );
+
+    expect(await AI.toArraySeq()(left)()).toStrictEqual([O.some(1), O.none]);
+    expect(await AI.toArraySeq()(right)()).toStrictEqual([O.none, O.some(3)]);
+  });
+
+  test("partitionMap, partitionWithIndex and separate", async () => {
+    const mapped = pipe(
+      stream([O.some(1), O.none, O.some(2)]),
+      AIO.partitionMap((n: number) =>
+        n % 2 === 0 ? E.right(`${n}`) : E.left(n * 10),
+      ),
+    );
+    expect(await AI.toArraySeq()(mapped.left)()).toStrictEqual([
+      O.some(10),
+      O.none,
+    ]);
+    expect(await AI.toArraySeq()(mapped.right)()).toStrictEqual([
+      O.none,
+      O.some("2"),
+    ]);
+
+    // the index counts the None
+    const indexed = pipe(
+      stream([O.none, O.some("a"), O.some("b")]),
+      AIO.partitionWithIndex((i: number) => i === 2),
+    );
+    expect(await AI.toArraySeq()(indexed.right)()).toStrictEqual([
+      O.none,
+      O.some("b"),
+    ]);
+
+    const separated = AIO.separate(
+      stream<E.Either<number, string>>([
+        O.some(E.left(1)),
+        O.none,
+        O.some(E.right("a")),
+      ]),
+    );
+    expect(await AI.toArraySeq()(separated.left)()).toStrictEqual([
+      O.some(1),
+      O.none,
+    ]);
+    expect(await AI.toArraySeq()(separated.right)()).toStrictEqual([
+      O.none,
+      O.some("a"),
+    ]);
+  });
+
+  test("the Compactable, Filterable and FilterableWithIndex instances", async () => {
+    expect(
+      await AI.toArraySeq()(
+        AIO.Compactable.compact(stream([O.some(O.some(1)), O.some(O.none)])),
+      )(),
+    ).toStrictEqual([O.some(1)]);
+    expect(
+      await AI.toArraySeq()(
+        AIO.Filterable.partitionMap(stream([O.some(1), O.none]), (n) =>
+          E.right(n),
+        ).right,
+      )(),
+    ).toStrictEqual([O.some(1), O.none]);
+    expect(
+      await AI.toArraySeq()(
+        AIO.FilterableWithIndex.filterWithIndex(
+          stream([O.some(1), O.some(2)]),
+          (i) => i === 1,
+        ),
+      )(),
+    ).toStrictEqual([O.some(2)]);
+  });
+});

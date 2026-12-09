@@ -1513,3 +1513,102 @@ describe("AsyncIterableEither error recovery", () => {
     ).toStrictEqual([E.right(10), E.left(2), E.left("e")]);
   });
 });
+
+describe("AsyncIterableEither partition, compact and separate", () => {
+  const stream = <A>(items: ReadonlyArray<E.Either<string, A>>) =>
+    AI.fromIterable(items);
+
+  test("partition sends each Left to both halves", async () => {
+    const { left, right } = pipe(
+      stream([E.right(1), E.left("e"), E.right(3)]),
+      AIE.partition((n: number) => n > 2),
+    );
+
+    expect(await AI.toArraySeq()(left)()).toStrictEqual([
+      E.right(1),
+      E.left("e"),
+    ]);
+    expect(await AI.toArraySeq()(right)()).toStrictEqual([
+      E.left("e"),
+      E.right(3),
+    ]);
+  });
+
+  test("partitionMap, partitionWithIndex, compact and separate", async () => {
+    const mapped = pipe(
+      stream([E.right(1), E.left("e"), E.right(2)]),
+      AIE.partitionMap((n: number) =>
+        n % 2 === 0 ? E.right(`${n}`) : E.left(n * 10),
+      ),
+    );
+    expect(await AI.toArraySeq()(mapped.left)()).toStrictEqual([
+      E.right(10),
+      E.left("e"),
+    ]);
+    expect(await AI.toArraySeq()(mapped.right)()).toStrictEqual([
+      E.left("e"),
+      E.right("2"),
+    ]);
+
+    // the index counts the Left
+    const indexed = pipe(
+      stream([E.left("e"), E.right("a"), E.right("b")]),
+      AIE.partitionWithIndex((i: number) => i === 2),
+    );
+    expect(await AI.toArraySeq()(indexed.right)()).toStrictEqual([
+      E.left("e"),
+      E.right("b"),
+    ]);
+
+    expect(
+      await pipe(
+        stream([E.right(O.some(1)), E.right(O.none), E.left("e")]),
+        AIE.compact,
+        AI.toArraySeq(),
+      )(),
+    ).toStrictEqual([E.right(1), E.left("e")]);
+
+    const separated = AIE.separate(
+      stream<E.Either<number, string>>([
+        E.right(E.left(1)),
+        E.left("e"),
+        E.right(E.right("a")),
+      ]),
+    );
+    expect(await AI.toArraySeq()(separated.left)()).toStrictEqual([
+      E.right(1),
+      E.left("e"),
+    ]);
+    expect(await AI.toArraySeq()(separated.right)()).toStrictEqual([
+      E.left("e"),
+      E.right("a"),
+    ]);
+  });
+
+  test("the Compactable, Filterable and FilterableWithIndex instances", async () => {
+    expect(
+      await AI.toArraySeq()(
+        AIE.Filterable.filter(stream([E.right(1), E.right(2)]), (n) => n > 1),
+      )(),
+    ).toStrictEqual([E.right(2)]);
+    expect(
+      await AI.toArraySeq()(
+        AIE.Filterable.partition(stream([E.right(1), E.left("e")]), () => true)
+          .left,
+      )(),
+    ).toStrictEqual([E.left("e")]);
+    expect(
+      await AI.toArraySeq()(
+        AIE.FilterableWithIndex.filterMapWithIndex(
+          stream([E.right(1), E.right(2)]),
+          (i, n) => (i === 0 ? O.none : O.some(n * 10)),
+        ),
+      )(),
+    ).toStrictEqual([E.right(20)]);
+    expect(
+      await AI.toArraySeq()(
+        AIE.Compactable.compact(stream([E.right(O.some(1)), E.right(O.none)])),
+      )(),
+    ).toStrictEqual([E.right(1)]);
+  });
+});

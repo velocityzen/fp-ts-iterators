@@ -1407,3 +1407,121 @@ describe("AsyncIterable Alt and Alternative", () => {
     ).toStrictEqual([]);
   });
 });
+
+describe("AsyncIterable partition", () => {
+  // a source that counts its reads, and can be read only once
+  function counted(items: ReadonlyArray<number>) {
+    const counter = { reads: 0 };
+    async function* generate() {
+      for (const n of items) {
+        counter.reads++;
+        await Promise.resolve();
+        yield n;
+      }
+    }
+    return { source: AI.fromAsyncIterable(generate()), counter };
+  }
+
+  test("both halves of a single-use source get their elements, from one read", async () => {
+    const { source, counter } = counted([1, 2, 3, 4, 5]);
+    const { left, right } = pipe(
+      source,
+      AI.partition((n) => n > 2),
+    );
+
+    expect(await AI.toArraySeq()(right)()).toStrictEqual([3, 4, 5]);
+    expect(await AI.toArraySeq()(left)()).toStrictEqual([1, 2]);
+    expect(counter.reads).toBe(5);
+  });
+
+  test("the halves can be read at once, in parallel", async () => {
+    const upTo99 = Array.from({ length: 100 }, (_, i) => i);
+    const { source, counter } = counted(upTo99);
+    const { left, right } = pipe(
+      source,
+      AI.partition((n) => n % 3 === 0),
+    );
+
+    const [lefts, rights] = await Promise.all([
+      AI.toArrayPar<number>(4)(left)(),
+      AI.toArrayPar<number>(7)(right)(),
+    ]);
+    expect([...lefts].sort((a, b) => a - b)).toStrictEqual(
+      upTo99.filter((n) => n % 3 !== 0),
+    );
+    expect([...rights].sort((a, b) => a - b)).toStrictEqual(
+      upTo99.filter((n) => n % 3 === 0),
+    );
+    expect(counter.reads).toBe(100);
+  });
+
+  test("a half can be read while the other never is", async () => {
+    const { right } = pipe(
+      AI.fromIterable([1, 2, 3]),
+      AI.partition((n) => n === 3),
+    );
+    expect(await AI.toArraySeq()(right)()).toStrictEqual([3]);
+  });
+
+  test("an error from f rejects one pull, and the halves go on", async () => {
+    const { left, right } = pipe(
+      AI.fromIterable([1, 2, 3, 4]),
+      AI.partitionMap((n) => {
+        if (n === 2) {
+          throw new Error("two");
+        }
+        return n % 2 === 0 ? E.right(n) : E.left(n);
+      }),
+    );
+
+    expect(
+      await pipe(left, AIE.tryCatch(String), AI.toArraySeq())(),
+    ).toStrictEqual([E.right(1), E.left("Error: two"), E.right(3)]);
+    expect(await AI.toArraySeq()(right)()).toStrictEqual([4]);
+  });
+
+  test("the index variants pass the element's position", async () => {
+    const halves = pipe(
+      AI.fromIterable(["a", "b", "c", "d"]),
+      AI.partitionWithIndex((i) => i % 2 === 0),
+    );
+    expect(await AI.toArraySeq()(halves.left)()).toStrictEqual(["b", "d"]);
+    expect(await AI.toArraySeq()(halves.right)()).toStrictEqual(["a", "c"]);
+
+    const mapped = pipe(
+      AI.fromIterable(["a", "b"]),
+      AI.partitionMapWithIndex((i, s) => (i === 0 ? E.left(i) : E.right(s))),
+    );
+    expect(await AI.toArraySeq()(mapped.left)()).toStrictEqual([0]);
+    expect(await AI.toArraySeq()(mapped.right)()).toStrictEqual(["b"]);
+  });
+
+  test("separate and the Compactable, Filterable and FilterableWithIndex instances", async () => {
+    const separated = AI.separate(
+      AI.fromIterable([E.left("a"), E.right(1), E.left("b")]),
+    );
+    expect(await AI.toArraySeq()(separated.left)()).toStrictEqual(["a", "b"]);
+    expect(await AI.toArraySeq()(separated.right)()).toStrictEqual([1]);
+
+    expect(
+      await AI.toArraySeq()(
+        AI.Compactable.compact(AI.fromIterable([O.some(1), O.none])),
+      )(),
+    ).toStrictEqual([1]);
+    expect(
+      await AI.toArraySeq()(
+        AI.Filterable.partitionMap(AI.fromIterable([1, 2]), (n) =>
+          n > 1 ? E.right(n) : E.left(n),
+        ).left,
+      )(),
+    ).toStrictEqual([1]);
+    expect(
+      await AI.toArraySeq()(
+        AI.FilterableWithIndex.filterWithIndex(
+          AI.fromIterable([5, 6, 7]),
+          (i) => i !== 1,
+        ),
+      )(),
+    ).toStrictEqual([5, 7]);
+  });
+});

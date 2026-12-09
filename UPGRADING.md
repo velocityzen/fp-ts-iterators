@@ -379,6 +379,15 @@ The old names still work in 1.x as aliases. They will be removed in 2.0.0.
   elements of `second()`; the `Alt` and `Zero` instances, `guard`,
   `flatMapNullable` and `flatMapIO`. There is no `Alternative` instance: `ap`
   does not distribute over an `alt` that replaces each `None`.
+- `partition`, `partitionMap`, their indexed forms and `separate`, in every
+  module. The two halves share one read of the source, so a single-use source
+  such as a generator can be split; elements read for one half wait in a
+  buffer until it takes them. In `AsyncIterableEither` and
+  `AsyncIterableOption` each `Left` or `None` goes to both halves, as the
+  filters keep them. `AsyncIterableEither` also gets `compact`.
+- The `Compactable`, `Filterable` and `FilterableWithIndex` instances in every
+  module, and in `Iterable` the `Foldable` and `FoldableWithIndex` instances,
+  with `reduceRight` and `reduceRightWithIndex`.
 - The [API reference](https://velocityzen.github.io/fp-ts-iterators/) is now a
   searchable site with light and dark themes.
 

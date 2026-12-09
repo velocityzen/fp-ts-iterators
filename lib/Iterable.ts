@@ -18,12 +18,17 @@ import {
   apSecond as apSecond_,
 } from "fp-ts/lib/Apply.js";
 import * as chainable from "fp-ts/lib/Chain.js";
+import { Compactable1 } from "fp-ts/lib/Compactable.js";
 import { Either } from "fp-ts/lib/Either.js";
 import { Eq } from "fp-ts/lib/Eq.js";
+import { Filterable1 } from "fp-ts/lib/Filterable.js";
 import {
+  FilterableWithIndex1,
   PredicateWithIndex,
   RefinementWithIndex,
 } from "fp-ts/lib/FilterableWithIndex.js";
+import { Foldable1 } from "fp-ts/lib/Foldable.js";
+import { FoldableWithIndex1 } from "fp-ts/lib/FoldableWithIndex.js";
 import { FromIO1 } from "fp-ts/lib/FromIO.js";
 import {
   Functor1,
@@ -43,6 +48,7 @@ import { Pointed1 } from "fp-ts/lib/Pointed.js";
 import { Predicate } from "fp-ts/lib/Predicate.js";
 import * as RA from "fp-ts/lib/ReadonlyArray.js";
 import { Refinement } from "fp-ts/lib/Refinement.js";
+import { Separated } from "fp-ts/lib/Separated.js";
 import { Unfoldable1 } from "fp-ts/lib/Unfoldable.js";
 import { Zero1, guard as guard_ } from "fp-ts/lib/Zero.js";
 import { LazyArg, identity, pipe } from "fp-ts/lib/function.js";
@@ -53,6 +59,7 @@ import {
   tapIO as tapIO_,
   tap as tap_,
 } from "./internal.js";
+import { splitSync } from "./internalSplit.js";
 
 /**
  * @category type lambdas
@@ -570,6 +577,102 @@ export const lefts = <E, A>(ai: Iterable<Either<E, A>>): Iterable<E> => ({
 });
 
 /**
+ * Splits the iterable in two with one read of it: `left` gets the values `f`
+ * gives as `Left`, `right` those it gives as `Right`. The index is the
+ * element's position in the source.
+ *
+ * Iterating a half joins the current read of the source if the half hasn't
+ * iterated it yet, and starts a new read if it has. Iterating both halves
+ * once reads the source once, so a single-use source such as a generator
+ * object can be split. Elements one half reads for the other wait in a buffer
+ * until the other takes them: a half iterated far ahead of the other, or the
+ * other never iterated, keeps the other's elements in memory.
+ *
+ * @category filtering
+ * @since 1.0.0
+ */
+export const partitionMapWithIndex =
+  <A, B, C>(f: (i: number, a: A) => Either<B, C>) =>
+  (fa: Iterable<A>): Separated<Iterable<B>, Iterable<C>> => {
+    const [left, right] = splitSync(fa, (i, a: A) => {
+      const bc = f(i, a);
+      return bc._tag === "Left"
+        ? [O.some(bc.left), O.none]
+        : [O.none, O.some(bc.right)];
+    });
+    return { left, right };
+  };
+
+/**
+ * Splits the iterable in two with one read of it. See
+ * [`partitionMapWithIndex`](#partitionmapwithindex).
+ *
+ * @category filtering
+ * @since 1.0.0
+ */
+export const partitionMap = <A, B, C>(f: (a: A) => Either<B, C>) =>
+  partitionMapWithIndex<A, B, C>((_, a) => f(a));
+
+/**
+ * Splits the iterable in two with one read of it: `left` gets the elements
+ * that fail the predicate, `right` those that pass. See
+ * [`partitionMapWithIndex`](#partitionmapwithindex).
+ *
+ * @category filtering
+ * @since 1.0.0
+ */
+export const partitionWithIndex: {
+  <A, B extends A>(
+    refinementWithIndex: RefinementWithIndex<number, A, B>,
+  ): (fa: Iterable<A>) => Separated<Iterable<A>, Iterable<B>>;
+  <A>(
+    predicateWithIndex: PredicateWithIndex<number, A>,
+  ): <B extends A>(fb: Iterable<B>) => Separated<Iterable<B>, Iterable<B>>;
+  <A>(
+    predicateWithIndex: PredicateWithIndex<number, A>,
+  ): (fa: Iterable<A>) => Separated<Iterable<A>, Iterable<A>>;
+} =
+  <A>(predicateWithIndex: PredicateWithIndex<number, A>) =>
+  (fa: Iterable<A>): Separated<Iterable<A>, Iterable<A>> => {
+    const [left, right] = splitSync(fa, (i, a: A) =>
+      predicateWithIndex(i, a) ? [O.none, O.some(a)] : [O.some(a), O.none],
+    );
+    return { left, right };
+  };
+
+/**
+ * Splits the iterable in two with one read of it: `left` gets the elements
+ * that fail the predicate, `right` those that pass. See
+ * [`partitionMapWithIndex`](#partitionmapwithindex).
+ *
+ * @category filtering
+ * @since 1.0.0
+ */
+export const partition: {
+  <A, B extends A>(
+    refinement: Refinement<A, B>,
+  ): (fa: Iterable<A>) => Separated<Iterable<A>, Iterable<B>>;
+  <A>(
+    predicate: Predicate<A>,
+  ): <B extends A>(fb: Iterable<B>) => Separated<Iterable<B>, Iterable<B>>;
+  <A>(
+    predicate: Predicate<A>,
+  ): (fa: Iterable<A>) => Separated<Iterable<A>, Iterable<A>>;
+} = <A>(predicate: Predicate<A>) =>
+  partitionWithIndex<A>((_, a) => predicate(a));
+
+/**
+ * Splits an iterable of `Either`s into its `Left` and its `Right` values,
+ * with one read of it. See [`partitionMapWithIndex`](#partitionmapwithindex).
+ *
+ * @category filtering
+ * @since 1.0.0
+ */
+export const separate: <A, B>(
+  fa: Iterable<Either<A, B>>,
+) => Separated<Iterable<A>, Iterable<B>> = /*#__PURE__*/ partitionMap(identity);
+
+/**
  * Creates a new `Iterable` removing duplicate elements, keeping the first occurrence of an element,
  * based on a `Eq<A>`.
  *
@@ -755,3 +858,103 @@ export const foldMap: <M>(
  * @since 1.0.0
  */
 export const toArray = <A>(fa: Iterable<A>): Array<A> => Array.from(fa);
+
+/**
+ * Reduces from the last element to the first. The iterable is read into an
+ * array first, so it must be finite.
+ *
+ * @category folding
+ * @since 1.0.0
+ */
+export const reduceRightWithIndex =
+  <A, B>(b: B, f: (i: number, a: A, b: B) => B) =>
+  (fa: Iterable<A>): B => {
+    const as = Array.from(fa);
+    let out = b;
+    for (let i = as.length - 1; i >= 0; i--) {
+      out = f(i, as[i], out);
+    }
+    return out;
+  };
+
+/**
+ * Reduces from the last element to the first. The iterable is read into an
+ * array first, so it must be finite.
+ *
+ * @category folding
+ * @since 1.0.0
+ */
+export const reduceRight = <A, B>(b: B, f: (a: A, b: B) => B) =>
+  reduceRightWithIndex<A, B>(b, (_, a, b) => f(a, b));
+
+/**
+ * @category instances
+ * @since 1.0.0
+ */
+export const Compactable: Compactable1<URI> = {
+  URI,
+  compact,
+  separate,
+};
+
+/**
+ * @category instances
+ * @since 1.0.0
+ */
+export const Filterable: Filterable1<URI> = {
+  ...Functor,
+  ...Compactable,
+  filter: <A>(fa: Iterable<A>, predicate: Predicate<A>) =>
+    filter(predicate)(fa),
+  filterMap: (fa, f) => filterMap(f)(fa),
+  partition: <A>(fa: Iterable<A>, predicate: Predicate<A>) =>
+    partition(predicate)(fa),
+  partitionMap: (fa, f) => partitionMap(f)(fa),
+};
+
+/**
+ * @category instances
+ * @since 1.0.0
+ */
+export const FilterableWithIndex: FilterableWithIndex1<URI, number> = {
+  ...Filterable,
+  ...FunctorWithIndex,
+  filterWithIndex: <A>(
+    fa: Iterable<A>,
+    predicateWithIndex: PredicateWithIndex<number, A>,
+  ) => filterWithIndex(predicateWithIndex)(fa),
+  filterMapWithIndex: (fa, f) => filterMapWithIndex(f)(fa),
+  partitionWithIndex: <A>(
+    fa: Iterable<A>,
+    predicateWithIndex: PredicateWithIndex<number, A>,
+  ) => partitionWithIndex(predicateWithIndex)(fa),
+  partitionMapWithIndex: (fa, f) => partitionMapWithIndex(f)(fa),
+};
+
+/**
+ * @category instances
+ * @since 1.0.0
+ */
+export const Foldable: Foldable1<URI> = {
+  URI,
+  reduce: (fa, b, f) => reduce(b, f)(fa),
+  foldMap: (M) => {
+    const foldMapM = foldMap(M);
+    return (fa, f) => foldMapM(f)(fa);
+  },
+  reduceRight: (fa, b, f) => reduceRight(b, f)(fa),
+};
+
+/**
+ * @category instances
+ * @since 1.0.0
+ */
+export const FoldableWithIndex: FoldableWithIndex1<URI, number> = {
+  ...Foldable,
+  reduceWithIndex: (fa, b, f) => reduceWithIndex(b, f)(fa),
+  foldMapWithIndex: (M) => {
+    const foldMapWithIndexM = foldMapWithIndex(M);
+    return (fa, f) => foldMapWithIndexM(f)(fa);
+  },
+  reduceRightWithIndex: (fa, b, f) => reduceRightWithIndex(b, f)(fa),
+};

@@ -395,3 +395,113 @@ describe("Iterable Alt and Alternative", () => {
     expect(I.toArray(I.Zero.zero<number>())).toStrictEqual([]);
   });
 });
+
+describe("Iterable partition, separate and the folds from the right", () => {
+  test("partition splits by the predicate: left fails, right passes", () => {
+    const { left, right } = pipe(
+      [1, 2, 3, 4, 5],
+      I.partition((n) => n > 2),
+    );
+    expect(I.toArray(left)).toStrictEqual([1, 2]);
+    expect(I.toArray(right)).toStrictEqual([3, 4, 5]);
+  });
+
+  test("partition with a refinement narrows the right half", () => {
+    const isString = (x: string | number): x is string => typeof x === "string";
+    const { left, right } = pipe([1, "a", 2, "b"], I.partition(isString));
+    const strings: Iterable<string> = right;
+    expect(I.toArray(left)).toStrictEqual([1, 2]);
+    expect(I.toArray(strings)).toStrictEqual(["a", "b"]);
+  });
+
+  test("the index variants pass the element's position", () => {
+    const halves = pipe(
+      ["a", "b", "c", "d"],
+      I.partitionWithIndex((i) => i % 2 === 0),
+    );
+    expect(I.toArray(halves.left)).toStrictEqual(["b", "d"]);
+    expect(I.toArray(halves.right)).toStrictEqual(["a", "c"]);
+
+    const mapped = pipe(
+      ["a", "b", "c"],
+      I.partitionMapWithIndex((i, s) =>
+        i === 1 ? E.left(i) : E.right(s.toUpperCase()),
+      ),
+    );
+    expect(I.toArray(mapped.left)).toStrictEqual([1]);
+    expect(I.toArray(mapped.right)).toStrictEqual(["A", "C"]);
+  });
+
+  test("partitionMap and separate", () => {
+    const { left, right } = pipe(
+      [1, 2, 3],
+      I.partitionMap((n) => (n % 2 === 0 ? E.right(`${n}`) : E.left(n))),
+    );
+    expect(I.toArray(left)).toStrictEqual([1, 3]);
+    expect(I.toArray(right)).toStrictEqual(["2"]);
+
+    const separated = I.separate([E.left("a"), E.right(1), E.left("b")]);
+    expect(I.toArray(separated.left)).toStrictEqual(["a", "b"]);
+    expect(I.toArray(separated.right)).toStrictEqual([1]);
+  });
+
+  test("both halves of a single-use generator get their elements", () => {
+    let reads = 0;
+    function* generate() {
+      for (const n of [1, 2, 3, 4]) {
+        reads++;
+        yield n;
+      }
+    }
+
+    const { left, right } = pipe(
+      generate(),
+      I.partition((n) => n > 2),
+    );
+    expect(I.toArray(right)).toStrictEqual([3, 4]);
+    expect(I.toArray(left)).toStrictEqual([1, 2]);
+    expect(reads).toBe(4);
+  });
+
+  test("reduceRight and reduceRightWithIndex fold from the last element", () => {
+    expect(
+      pipe(
+        ["a", "b", "c"],
+        I.reduceRight("", (s, acc) => acc + s),
+      ),
+    ).toBe("cba");
+    expect(
+      pipe(
+        ["a", "b", "c"],
+        I.reduceRightWithIndex("", (i, s, acc) => `${acc}${s}${i}`),
+      ),
+    ).toBe("c2b1a0");
+  });
+
+  test("the Compactable, Filterable and Foldable instances", () => {
+    const separated = I.Compactable.separate([E.left(1), E.right("a")]);
+    expect(I.toArray(separated.left)).toStrictEqual([1]);
+    expect(I.toArray(I.Compactable.compact([O.some(1), O.none]))).toStrictEqual(
+      [1],
+    );
+    expect(
+      I.toArray(I.Filterable.filter([1, 2, 3], (n) => n > 1)),
+    ).toStrictEqual([2, 3]);
+    expect(
+      I.toArray(
+        I.FilterableWithIndex.partitionWithIndex([1, 2, 3], (i) => i > 0).right,
+      ),
+    ).toStrictEqual([2, 3]);
+    expect(I.Foldable.reduceRight([1, 2, 3], "", (n, s) => `${s}${n}`)).toBe(
+      "321",
+    );
+    expect(I.Foldable.foldMap(S.Monoid)([1, 2], String)).toBe("12");
+    expect(
+      I.FoldableWithIndex.reduceRightWithIndex(
+        ["a", "b"],
+        "",
+        (i, a, s) => `${s}${a}${i}`,
+      ),
+    ).toBe("b1a0");
+  });
+});

@@ -89,6 +89,12 @@ for await (const line of AI.toAsyncGenerator(lines)) {
 }
 ```
 
+- **`partition` splits one read in two.** Both halves of `partition`,
+  `partitionMap` and `separate` pull from one shared read of the source, so a
+  single-use source can be split. An element read for the other half waits in
+  a buffer until that half takes it: read both halves, or the unread one's
+  elements stay in memory.
+
 - **Errors** from a source reject the fold with "This should never have
   happened", the original error as its `cause`. Wrap a source that can fail
   with `AsyncIterableEither.tryCatch` or `AsyncIterableOption.tryCatch` to get
