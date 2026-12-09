@@ -570,7 +570,8 @@ describe("AsyncIterableEither", () => {
       ),
       AI.toArraySeq(),
       T.map((value) => {
-        expect(value).toStrictEqual([E.right(1), E.left("bar"), E.left("bar")]);
+        // the Left passes through; only the Right with no value becomes onNone()
+        expect(value).toStrictEqual([E.right(1), E.left("b"), E.left("bar")]);
       }),
     );
 
@@ -976,5 +977,24 @@ describe("AsyncIterableEither", () => {
     )();
 
     expect(ref).toStrictEqual(["4"]);
+  });
+});
+
+describe("flatMapTaskOption (MM-1127)", () => {
+  test("passes a Left through unchanged", async () => {
+    const values = await pipe(
+      AI.fromIterable([E.left("failed"), E.right(1), E.right(2)]),
+      AIE.flatMapTaskOption(
+        (n: number) => (n === 1 ? TO.some(n * 10) : TO.none),
+        () => "none",
+      ),
+      AI.toArraySeq(),
+    )();
+
+    expect(values).toStrictEqual([
+      E.left("failed"),
+      E.right(10),
+      E.left("none"),
+    ]);
   });
 });

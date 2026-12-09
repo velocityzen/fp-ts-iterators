@@ -598,9 +598,8 @@ export const flatMapTaskOption =
         for await (const a of source) {
           yield await pipe(
             a,
-            TO.fromEither,
-            TO.flatMap(f),
-            TE.fromTaskOption(onNone),
+            TE.fromEither,
+            TE.flatMap(flow(f, TE.fromTaskOption(onNone))),
           )();
         }
       },
