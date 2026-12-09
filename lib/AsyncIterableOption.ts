@@ -51,7 +51,7 @@ import * as TO from "fp-ts/lib/TaskOption";
 import { LazyArg, flow, identity, pipe } from "fp-ts/lib/function";
 import * as AI from "./AsyncIterable";
 import { AsyncIterableEither } from "./AsyncIterableEither";
-import { reduceUntilWithIndexLimited } from "./AsyncIterableReduce";
+import { reduceUntilWithIndexLimitedLazy } from "./internalReduce";
 import * as I from "./Iterable";
 import {
   asUnit as asUnit_,
@@ -851,10 +851,10 @@ export function toIterableSeq<A>() {
  *  @since 1.0.0
  */
 export function toArrayLimited<A>(limit: number) {
-  return reduceUntilWithIndexLimited<Option<A>, Array<A>>(
+  return reduceUntilWithIndexLimitedLazy<Option<A>, Array<A>>(
     limit,
     O.isSome,
-    A.zero<A>(),
+    () => A.zero<A>(),
     (_, b, a) => {
       if (O.isNone(a)) {
         return b;

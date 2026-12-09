@@ -51,8 +51,8 @@ import {
 import * as AG from "./AsyncGenerator";
 import {
   getAsyncIteratorNextTask,
-  reduceUntilWithIndexLimited,
-} from "./AsyncIterableReduce";
+  reduceUntilWithIndexLimitedLazy,
+} from "./internalReduce";
 import * as I from "./Iterable";
 import {
   asUnit as asUnit_,
@@ -994,10 +994,10 @@ export const apS = /*#__PURE__*/ apS_(Apply);
  */
 export function toIterableLimited<A>(limit: number) {
   return flow(
-    reduceUntilWithIndexLimited<A, Array<A>>(
+    reduceUntilWithIndexLimitedLazy<A, Array<A>>(
       limit,
       constTrue,
-      A.zero<A>(),
+      () => A.zero<A>(),
       (_, b, a) => {
         b.push(a);
         return b;
@@ -1029,10 +1029,10 @@ export function toIterableSeq<A>() {
  * @since 1.0.0
  */
 export function toArrayLimited<A>(limit: number) {
-  return reduceUntilWithIndexLimited<A, Array<A>>(
+  return reduceUntilWithIndexLimitedLazy<A, Array<A>>(
     limit,
     constTrue,
-    A.zero<A>(),
+    () => A.zero<A>(),
     (i, b, a) => {
       b[i] = a;
       return b;
@@ -1066,8 +1066,11 @@ export const foldMapWithIndexPar =
   (fa: AsyncIterable<A>): T.Task<M> =>
     pipe(
       fa,
-      reduceUntilWithIndexLimited(limit, constTrue, M.empty, (i, b, a) =>
-        M.concat(b, f(i, a)),
+      reduceUntilWithIndexLimitedLazy(
+        limit,
+        constTrue,
+        () => M.empty,
+        (i, b, a) => M.concat(b, f(i, a)),
       ),
     );
 

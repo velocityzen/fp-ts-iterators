@@ -55,7 +55,7 @@ import { LazyArg, flow, identity, pipe } from "fp-ts/lib/function";
 import { MonadTask2 } from "fp-ts/lib/MonadTask";
 import * as AI from "./AsyncIterable";
 import { AsyncIterableOption } from "./AsyncIterableOption";
-import { reduceUntilWithIndexLimited } from "./AsyncIterableReduce";
+import { reduceUntilWithIndexLimitedLazy } from "./internalReduce";
 import * as I from "./Iterable";
 import {
   asUnit as asUnit_,
@@ -1240,10 +1240,10 @@ export const apS = apS_(Apply);
  */
 export function toIterableLimited<E, A>(limit: number) {
   return flow(
-    reduceUntilWithIndexLimited<Either<E, A>, Either<E, Array<A>>>(
+    reduceUntilWithIndexLimitedLazy<Either<E, A>, Either<E, Array<A>>>(
       limit,
       E.isRight,
-      E.right(A.zero<A>()),
+      () => E.right(A.zero<A>()),
       (_, b, a) => {
         if (E.isLeft(a)) {
           return a;
@@ -1283,10 +1283,10 @@ export function toIterableSeq<E, A>() {
  * @since 1.0.0
  */
 export function toArrayLimited<E, A>(limit: number) {
-  return reduceUntilWithIndexLimited<Either<E, A>, Either<E, Array<A>>>(
+  return reduceUntilWithIndexLimitedLazy<Either<E, A>, Either<E, Array<A>>>(
     limit,
     E.isRight,
-    E.right(A.zero<A>()),
+    () => E.right(A.zero<A>()),
     (i, b, a) => {
       if (E.isLeft(a)) {
         return a;
