@@ -276,6 +276,10 @@ Added in v1.0.0
 
 ## unfoldTask
 
+Builds an `AsyncIterable` by running `f` on a seed until it returns `None`.
+Steps run one at a time, in pull order, even when pulls start in parallel,
+and the unfold ends after a step rejects.
+
 **Signature**
 
 ```ts

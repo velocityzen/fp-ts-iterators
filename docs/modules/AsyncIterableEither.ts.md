@@ -779,6 +779,9 @@ Added in v1.0.0
 
 ## filterMapTaskEitherWithIndex
 
+The index is the element's position in the stream, `Left`s included,
+whatever order parallel pulls finish in.
+
 **Signature**
 
 ```ts
@@ -790,6 +793,9 @@ export declare const filterMapTaskEitherWithIndex: <E, A, B>(
 Added in v1.0.0
 
 ## filterMapTaskWithIndex
+
+The index is the element's position in the stream, `Left`s included,
+whatever order parallel pulls finish in.
 
 **Signature**
 
@@ -804,6 +810,9 @@ Added in v1.0.0
 ## filterMapWithIndex
 
 Same as [`filter`](#filter), but passing also the index to the iterating function.
+
+The index is the element's position in the stream, `Left`s included,
+whatever order parallel pulls finish in.
 
 **Signature**
 
@@ -845,6 +854,9 @@ Added in v1.0.0
 
 ## filterTaskEitherWithIndex
 
+The index is the element's position in the stream, `Left`s included,
+whatever order parallel pulls finish in.
+
 **Signature**
 
 ```ts
@@ -861,6 +873,9 @@ export declare const filterTaskEitherWithIndex: {
 Added in v1.0.0
 
 ## filterTaskWithIndex
+
+The index is the element's position in the stream, `Left`s included,
+whatever order parallel pulls finish in.
 
 **Signature**
 
@@ -880,6 +895,9 @@ Added in v1.0.0
 ## filterWithIndex
 
 Same as [`filter`](#filter), but passing also the index to the iterating function.
+
+The index is the element's position in the stream, `Left`s included,
+whatever order parallel pulls finish in.
 
 **Signature**
 
