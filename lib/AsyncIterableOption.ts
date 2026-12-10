@@ -617,6 +617,14 @@ export const flatten: <A>(
 ) => AsyncIterableOption<A> = flatMap(identity);
 
 /**
+ * @category sequencing
+ * @since 1.0.0
+ */
+export const flattenIterable: <A>(
+  mma: AsyncIterableOption<Iterable<A>>,
+) => AsyncIterableOption<A> = flatMapIterable(identity);
+
+/**
  * Same as [`filter`](#filter), but passing also the index to the iterating
  * function.
  *

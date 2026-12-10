@@ -458,6 +458,14 @@ export const flatten: <A>(
 ) => IterableOption<A> = flatMap(identity);
 
 /**
+ * @category sequencing
+ * @since 1.0.0
+ */
+export const flattenIterable: <A>(
+  mma: IterableOption<Iterable<A>>,
+) => IterableOption<A> = flatMapIterable(identity);
+
+/**
  * Same as [`filter`](#filter), but passing also the index to the iterating
  * function: the element's position in the iterable, `None`s included.
  *

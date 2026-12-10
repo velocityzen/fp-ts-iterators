@@ -103,6 +103,13 @@ elements stay in memory.</p></li>
 happened&quot;, the original error as its <code>cause</code>. Wrap a source that can fail
 with <code>AsyncIterableEither.tryCatch</code> or <code>AsyncIterableOption.tryCatch</code> to get
 them as values.</p></li>
+<li><p><strong>The sync modules</strong>, <code>Iterable</code>, <code>IterableEither</code> and <code>IterableOption</code>, are
+plain lazy iterables, read with <code>for...of</code> or their folds. A pipeline reads
+its source again each time it is iterated: an array gives the same elements
+every time, and a generator object only the first time. A throw from a
+source goes straight to the reader; wrap the source with
+<code>IterableEither.tryCatch</code> or <code>IterableOption.tryCatch</code> to get it as a last
+<code>Left</code> or <code>None</code>.</p></li>
 </ul>
 <h1 id="folds">Folds</h1>
 <p>A pipeline runs when a fold pulls it. Each fold comes in two versions:</p>
@@ -124,6 +131,11 @@ first match by source position, as <code>findFirstSeq</code> does.</p>
 <p>The <code>AsyncIterableEither</code> folds stop at the first <code>Left</code> and return it in a
 <code>TaskEither</code>. The <code>AsyncIterableOption</code> folds stop at the first <code>None</code> and
 return the values before it.</p>
+<p>The sync modules have one version of each fold, <code>toArray</code>, <code>reduce</code>,
+<code>foldMap</code> and their indexed forms, which reads in order. The <code>IterableEither</code>
+folds stop at the first <code>Left</code> and return an <code>Either</code>; the <code>IterableOption</code>
+folds stop at the first <code>None</code> and return the values before it. Neither reads
+the source past where it stops.</p>
 <p><strong>Parallel folds keep the source order only when asked.</strong> By default
 <code>toArrayPar(n)</code> and the other <code>*Par</code> folds take values as their pulls finish,
 the cheapest way, and the <code>AsyncIterableEither</code> and <code>AsyncIterableOption</code>

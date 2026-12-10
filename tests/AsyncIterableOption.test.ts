@@ -1060,3 +1060,15 @@ describe("AsyncIterableOption partition and separate", () => {
     ).toStrictEqual([O.some(2)]);
   });
 });
+
+describe("AsyncIterableOption.flattenIterable", () => {
+  test("flattens the Some iterables and keeps every None", async () => {
+    expect(
+      await pipe(
+        AI.fromIterable([O.some([1, 2]), O.none, O.some([])]),
+        AIO.flattenIterable,
+        AI.toArraySeq(),
+      )(),
+    ).toStrictEqual([O.some(1), O.some(2), O.none]);
+  });
+});

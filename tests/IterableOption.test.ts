@@ -484,3 +484,11 @@ describe("IterableOption folds", () => {
     expect(pipe(mixed(), I.dropLeft(2), IO.toArray)).toStrictEqual([3]);
   });
 });
+
+describe("IterableOption.flattenIterable", () => {
+  test("flattens the Some iterables and keeps every None", () => {
+    expect(
+      list(IO.flattenIterable([O.some([1, 2]), O.none, O.some([])])),
+    ).toStrictEqual([O.some(1), O.some(2), O.none]);
+  });
+});

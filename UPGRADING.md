@@ -303,7 +303,8 @@ To end the stream at the first rejected value, as before, map it to `None`:
 
 - `fp-ts-iterators`;
 - `fp-ts-iterators/<Module>`, for `AsyncIterable`, `AsyncIterableEither`,
-  `AsyncIterableOption`, `AsyncIterableReduce` and `Iterable`;
+  `AsyncIterableOption`, `AsyncIterableReduce`, `Iterable`, and the new
+  `IterableEither` and `IterableOption`;
 - `fp-ts-iterators/build/...`, the deep paths 0.6 had, with or without `.js`.
 
 In Node, `import` now loads the ES module build. 0.6.5 had no `exports`, so it
@@ -358,12 +359,12 @@ The old names still work in 1.x as aliases. They will be removed in 2.0.0.
   stop at the first `Left` (which becomes the result) or `None`. The parallel
   ones take `keepOrder`. A `*Par` fold takes the arguments of its `*Seq`
   twin, then `limit` and the options.
-- `AsyncIterable`: `flatMapIO`, the `MonadTask` instance, and `fromOption` and
+- `AsyncIterable`: the `MonadTask` instance; `flatMapIO`, `fromOption` and
   `fromEither`, which `Iterable` gets too.
 - `AsyncIterableEither`: the `Bifunctor` instance; `apFirstW`, `apSecondW`,
   `apSW` and `bindW`; `fromIOEitherK`, `fromTaskOptionK`, `liftNullable` and
   `liftOption`.
-- `AsyncIterableOption`: `fromNullableK`.
+- `AsyncIterableOption`: `fromNullableK` and `flattenIterable`.
 - `alt`, `altW`, `zero` and `guard`, with the `Alt`, `Zero` and `Alternative`
   instances, in `Iterable` and `AsyncIterable`. `alt` concatenates, as
   `ReadonlyArray.alt` does. Under parallel pulls `AsyncIterable.alt` reads its

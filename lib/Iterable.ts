@@ -341,6 +341,14 @@ export const flatten: <A>(mma: Iterable<Iterable<A>>) => Iterable<A> =
   /*#__PURE__*/ flatMap(identity);
 
 /**
+ * Runs the `IO` for each element and gives its result.
+ *
+ * @category sequencing
+ * @since 1.0.0
+ */
+export const flatMapIO = <A, B>(f: (a: A) => IO<B>) => map((a: A) => f(a)());
+
+/**
  * @category instances
  * @since 1.0.0
  */

@@ -624,3 +624,20 @@ describe("Iterable stream utilities", () => {
     }
   });
 });
+
+describe("Iterable.flatMapIO", () => {
+  test("runs the IO for each element", () => {
+    let runs = 0;
+    const out = pipe(
+      [1, 2],
+      I.flatMapIO((n) => () => {
+        runs++;
+        return n * 10;
+      }),
+      I.toArray,
+    );
+
+    expect(out).toStrictEqual([10, 20]);
+    expect(runs).toBe(2);
+  });
+});

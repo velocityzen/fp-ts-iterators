@@ -102,6 +102,14 @@ for await (const line of AI.toAsyncGenerator(lines)) {
   with `AsyncIterableEither.tryCatch` or `AsyncIterableOption.tryCatch` to get
   them as values.
 
+- **The sync modules**, `Iterable`, `IterableEither` and `IterableOption`, are
+  plain lazy iterables, read with `for...of` or their folds. A pipeline reads
+  its source again each time it is iterated: an array gives the same elements
+  every time, and a generator object only the first time. A throw from a
+  source goes straight to the reader; wrap the source with
+  `IterableEither.tryCatch` or `IterableOption.tryCatch` to get it as a last
+  `Left` or `None`.
+
 # Folds
 
 A pipeline runs when a fold pulls it. Each fold comes in two versions:
@@ -124,6 +132,12 @@ first match by source position, as `findFirstSeq` does.
 The `AsyncIterableEither` folds stop at the first `Left` and return it in a
 `TaskEither`. The `AsyncIterableOption` folds stop at the first `None` and
 return the values before it.
+
+The sync modules have one version of each fold, `toArray`, `reduce`,
+`foldMap` and their indexed forms, which reads in order. The `IterableEither`
+folds stop at the first `Left` and return an `Either`; the `IterableOption`
+folds stop at the first `None` and return the values before it. Neither reads
+the source past where it stops.
 
 **Parallel folds keep the source order only when asked.** By default
 `toArrayPar(n)` and the other `*Par` folds take values as their pulls finish,
