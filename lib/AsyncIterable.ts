@@ -41,6 +41,7 @@ import { Monoid } from "fp-ts/lib/Monoid.js";
 import * as O from "fp-ts/lib/Option.js";
 import { Pointed1 } from "fp-ts/lib/Pointed.js";
 import { Predicate } from "fp-ts/lib/Predicate.js";
+import { ReadonlyNonEmptyArray } from "fp-ts/lib/ReadonlyNonEmptyArray.js";
 import { Refinement } from "fp-ts/lib/Refinement.js";
 import { Separated } from "fp-ts/lib/Separated.js";
 import * as T from "fp-ts/lib/Task.js";
@@ -55,16 +56,31 @@ import {
   pipe,
 } from "fp-ts/lib/function.js";
 import {
+  assertLimit,
   getAsyncIteratorNextTask,
   collect,
+  foldError,
   reduceInOrderLimited,
   reduceUntilWithIndexLimitedLazy,
 } from "./internalReduce.js";
 import * as I from "./Iterable.js";
 import { consume, fromPull, restartable } from "./internalProtocol.js";
-import { fromAsyncIterator, pullFilterMap } from "./internalPull.js";
+import {
+  fromAsyncIterator,
+  inOrder,
+  pullChunks,
+  pullFilterMap,
+  settle,
+} from "./internalPull.js";
 import { splitAsync } from "./internalSplit.js";
-import { asUnit as asUnit_, as as as_, dual, tap as tap_ } from "./internal.js";
+import {
+  asUnit as asUnit_,
+  as as as_,
+  chunkSize,
+  dual,
+  tap as tap_,
+  toCount,
+} from "./internal.js";
 
 /**
  * @category type lambdas
@@ -1587,6 +1603,352 @@ export const uniqBy =
   };
 
 /**
+ * Keeps the first `n` elements. `n` is rounded toward zero, and below 1
+ * keeps none (`NaN` included): the first `n` pulls read the source, and every later
+ * pull ends without reading it.
+ *
+ * @category combinators
+ * @since 1.0.0
+ */
+export const takeLeft =
+  (n: number) =>
+  <A>(fa: AsyncIterable<A>): AsyncIterable<A> => {
+    const count = toCount(n);
+    const pull = consume(fa);
+    let started = 0;
+
+    return fromPull(() =>
+      started++ < count ? pull() : Promise.resolve(O.none),
+    );
+  };
+
+/**
+ * Drops the first `n` elements, as `ReadonlyArray.dropLeft` does. `n` is
+ * rounded toward zero, and below 1 drops none (`NaN` included): the elements at the first `n` positions of the
+ * source, whatever order parallel pulls finish in.
+ *
+ * @category combinators
+ * @since 1.0.0
+ */
+export const dropLeft =
+  (n: number) =>
+  <A>(fa: AsyncIterable<A>): AsyncIterable<A> => {
+    const count = toCount(n);
+    return pullFilterMap(fa, (i, a) => (i < count ? O.none : O.some(a)));
+  };
+
+/**
+ * Keeps the elements up to the first that fails the predicate.
+ *
+ * It decides by source position: each pull claims the next position, and an
+ * element is given out only once every earlier position is known to pass,
+ * so parallel pulls keep the same elements as one pull at a time, and a pull
+ * waits for the earlier ones. Once an element fails, every later pull ends
+ * without reading the source. An error from the source or the predicate
+ * rejects its pull and decides nothing.
+ *
+ * @category combinators
+ * @since 1.0.0
+ */
+export const takeLeftWhile: {
+  <A, B extends A>(
+    refinement: Refinement<A, B>,
+  ): (fa: AsyncIterable<A>) => AsyncIterable<B>;
+  <A>(
+    predicate: Predicate<A>,
+  ): <B extends A>(fb: AsyncIterable<B>) => AsyncIterable<B>;
+  <A>(predicate: Predicate<A>): (fa: AsyncIterable<A>) => AsyncIterable<A>;
+} =
+  <A>(predicate: Predicate<A>) =>
+  (fa: AsyncIterable<A>): AsyncIterable<A> => {
+    const pull = consume(fa);
+    const enter = inOrder();
+    let isTaking = true;
+
+    return fromPull(async () => {
+      if (!isTaking) {
+        return O.none;
+      }
+
+      // claim the next position, then wait for the earlier ones
+      const read = settle(pull());
+      const [before, leave] = enter();
+      try {
+        await before;
+        const result = await read;
+        // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- another pull can change it while this one waits
+        if (!isTaking) {
+          return O.none;
+        }
+        if (!result.ok) {
+          throw result.error;
+        }
+        if (O.isSome(result.value) && predicate(result.value.value)) {
+          return result.value;
+        }
+        isTaking = false;
+        return O.none;
+      } finally {
+        leave();
+      }
+    });
+  };
+
+/**
+ * Drops the elements up to the first that fails the predicate, and keeps
+ * that one and every one after it.
+ *
+ * It decides by source position, as [`takeLeftWhile`](#takeleftwhile) does:
+ * an element that passes is dropped only once every earlier position is
+ * known to pass, so parallel pulls keep the same elements as one pull at a
+ * time. Once an element fails, later pulls read the source directly. An error
+ * from the source or the predicate rejects its pull and decides nothing.
+ *
+ * @category combinators
+ * @since 1.0.0
+ */
+export const dropLeftWhile: {
+  // first, so an untyped predicate gets its type from the pipe; it keeps
+  // `A`, since elements after the first failure can pass or fail
+  <A, B extends A>(
+    refinement: Refinement<A, B>,
+  ): (fa: AsyncIterable<A>) => AsyncIterable<A>;
+  <A>(
+    predicate: Predicate<A>,
+  ): <B extends A>(fb: AsyncIterable<B>) => AsyncIterable<B>;
+  <A>(predicate: Predicate<A>): (fa: AsyncIterable<A>) => AsyncIterable<A>;
+} =
+  <A>(predicate: Predicate<A>) =>
+  (fa: AsyncIterable<A>): AsyncIterable<A> => {
+    const pull = consume(fa);
+    const enter = inOrder();
+    let isDropping = true;
+
+    return fromPull(async () => {
+      // drop in a loop, so a long run of dropped elements can't nest
+      for (;;) {
+        if (!isDropping) {
+          return pull();
+        }
+
+        // claim the next position, then wait for the earlier ones
+        const read = settle(pull());
+        const [before, leave] = enter();
+        try {
+          await before;
+          const result = await read;
+          if (!result.ok) {
+            throw result.error;
+          }
+          const maybeA = result.value;
+          // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- another pull can change it while this one waits
+          if (!isDropping || O.isNone(maybeA) || !predicate(maybeA.value)) {
+            isDropping = false;
+            return maybeA;
+          }
+        } finally {
+          leave();
+        }
+      }
+    });
+  };
+
+/**
+ * Pairs the elements of both iterables by position, through `f`, as
+ * `ReadonlyArray.zipWith` does, until either ends. Each pull reads both
+ * sides at once, so the k-th pull pairs the k-th elements, whatever order
+ * parallel pulls finish in; once either side ends, later pulls end without
+ * reading. An error from either side rejects its pull, and the other side's
+ * element of that pull is dropped.
+ *
+ * @category combinators
+ * @since 1.0.0
+ */
+export const zipWith =
+  <A, B, C>(fb: AsyncIterable<B>, f: (a: A, b: B) => C) =>
+  (fa: AsyncIterable<A>): AsyncIterable<C> => {
+    const pullA = consume(fa);
+    const pullB = consume(fb);
+    let isDone = false;
+
+    return fromPull(async () => {
+      if (isDone) {
+        return O.none;
+      }
+
+      const [a, b] = await Promise.all([pullA(), pullB()]);
+      if (O.isNone(a) || O.isNone(b)) {
+        isDone = true;
+        return O.none;
+      }
+      return O.some(f(a.value, b.value));
+    });
+  };
+
+/**
+ * Pairs the elements of both iterables by position, until either ends. See
+ * [`zipWith`](#zipwith).
+ *
+ * @category combinators
+ * @since 1.0.0
+ */
+export const zip =
+  <B>(fb: AsyncIterable<B>) =>
+  <A>(fa: AsyncIterable<A>): AsyncIterable<readonly [A, B]> =>
+    zipWith(fb, (a: A, b: B): readonly [A, B] => [a, b])(fa);
+
+/**
+ * The running results of a reduce: `b`, then `f(b, a)` after each element,
+ * as `ReadonlyArray.scanLeft` gives.
+ *
+ * The first pull gives `b`; each later one claims the next position, and
+ * `f` runs in position order, so parallel pulls give the same results as one
+ * pull at a time, and a pull waits for the earlier ones. An error from the
+ * source or from `f` rejects its pull and leaves the result as it was.
+ *
+ * @category combinators
+ * @since 1.0.0
+ */
+export const scanLeft =
+  <A, B>(b: B, f: (b: B, a: A) => B) =>
+  (fa: AsyncIterable<A>): AsyncIterable<B> => {
+    const pull = consume(fa);
+    const enter = inOrder();
+    let out = b;
+    let isFirst = true;
+    let isDone = false;
+
+    return fromPull(async () => {
+      if (isFirst) {
+        isFirst = false;
+        return O.some(b);
+      }
+      if (isDone) {
+        return O.none;
+      }
+
+      // claim the next position, then wait for the earlier ones
+      const read = settle(pull());
+      const [before, leave] = enter();
+      try {
+        await before;
+        const result = await read;
+        // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- another pull can change it while this one waits
+        if (isDone) {
+          return O.none;
+        }
+        if (!result.ok) {
+          throw result.error;
+        }
+        if (O.isNone(result.value)) {
+          isDone = true;
+          return O.none;
+        }
+        out = f(out, result.value.value);
+        return O.some(out);
+      } finally {
+        leave();
+      }
+    });
+  };
+
+/**
+ * Groups the elements into arrays of `n`, as `ReadonlyArray.chunksOf` does;
+ * the last can be shorter. `n` is rounded toward zero, and below 1 (`NaN`
+ * included) counts as 1.
+ *
+ * Each pull claims the next chunk, and chunk `k` holds the elements at
+ * positions `k * n` to `k * n + n - 1`, in order, whatever order parallel
+ * pulls finish in. The source is read one element at a time for every pull
+ * waiting for its chunk, so a fold's limit bounds the reads in flight. An
+ * error from a read rejects its chunk's pull, once the rest of the chunk is
+ * read; wrap the source with `AsyncIterableEither.tryCatch` first to keep the
+ * error and the rest of the chunk as values.
+ *
+ * @category combinators
+ * @since 1.0.0
+ */
+export const chunksOf =
+  (n: number) =>
+  <A>(fa: AsyncIterable<A>): AsyncIterable<ReadonlyNonEmptyArray<A>> =>
+    pullChunks(fa, chunkSize(n));
+
+/**
+ * The elements of `first`, then those of `second`. Under parallel pulls,
+ * `second` is read in the order the pulls started, as with [`alt`](#alt).
+ *
+ * @category combinators
+ * @since 1.0.0
+ */
+export const concatW =
+  <B>(second: AsyncIterable<B>) =>
+  <A>(first: AsyncIterable<A>): AsyncIterable<A | B> =>
+    altW(() => second)(first);
+
+/**
+ * The elements of `first`, then those of `second`.
+ *
+ * @category combinators
+ * @since 1.0.0
+ */
+export const concat: <A>(
+  second: AsyncIterable<A>,
+) => (first: AsyncIterable<A>) => AsyncIterable<A> = concatW;
+
+/**
+ * The elements of `init`, then `end`.
+ *
+ * @category combinators
+ * @since 1.0.0
+ */
+export const appendW =
+  <B>(end: B) =>
+  <A>(init: AsyncIterable<A>): AsyncIterable<A | B> =>
+    concatW(of(end))(init);
+
+/**
+ * The elements of `init`, then `end`.
+ *
+ * @category combinators
+ * @since 1.0.0
+ */
+export const append: <A>(
+  end: A,
+) => (init: AsyncIterable<A>) => AsyncIterable<A> = appendW;
+
+/**
+ * `head`, then the elements of `tail`.
+ *
+ * @category combinators
+ * @since 1.0.0
+ */
+export const prependW =
+  <B>(head: B) =>
+  <A>(tail: AsyncIterable<A>): AsyncIterable<A | B> =>
+    concatW(tail)(of(head));
+
+/**
+ * `head`, then the elements of `tail`.
+ *
+ * @category combinators
+ * @since 1.0.0
+ */
+export const prepend: <A>(
+  head: A,
+) => (tail: AsyncIterable<A>) => AsyncIterable<A> = prependW;
+
+/**
+ * `a`, `n` times: `n` is rounded down, below 1 (`NaN` included) gives
+ * nothing, and `Infinity` repeats forever. Like
+ * [`fromIterable`](#fromiterable), it can start any number of pipelines.
+ *
+ * @category constructors
+ * @since 1.0.0
+ */
+export const replicate = <A>(n: number, a: A): AsyncIterable<A> =>
+  fromIterable(I.replicate(n, a));
+
+/**
  * @category mapping
  * @since 1.0.0
  */
@@ -1932,3 +2294,192 @@ export const foldMapSeq: <M>(
   const foldMapWithIndexM = foldMapWithIndexPar(M, 1);
   return (f) => foldMapWithIndexM((_, a) => f(a));
 };
+
+/**
+ * The first element `f` gives a `Some` for, by source position, pulling up
+ * to `limit` elements at a time; `None` if there is none.
+ *
+ * Once an element is found, no new pull starts; the pulls in flight finish,
+ * since an earlier position can still be found, and `f` runs only for
+ * positions before the best found so far. The position is the order a pull
+ * started in, so the result is [`findFirstMapSeq`](#findfirstmapseq)'s for a
+ * source read directly or through one-to-one combinators.
+ *
+ * @category folding
+ * @since 1.0.0
+ */
+export function findFirstMapPar<A, B>(
+  f: (a: A) => O.Option<B>,
+  limit: number,
+): (fa: AsyncIterable<A>) => T.Task<O.Option<B>> {
+  assertLimit(limit);
+
+  return (fa) => () => {
+    // the found element with the lowest position so far
+    let found: { readonly i: number; readonly b: B } | undefined;
+
+    return reduceUntilWithIndexLimitedLazy<A, undefined>(
+      limit,
+      () => found === undefined,
+      () => undefined,
+      (i, _, a) => {
+        if (found === undefined || i < found.i) {
+          const b = f(a);
+          if (O.isSome(b)) {
+            found = { i, b: b.value };
+          }
+        }
+        return undefined;
+      },
+    )(fa)().then(() => (found === undefined ? O.none : O.some(found.b)));
+  };
+}
+
+/**
+ * The first element `f` gives a `Some` for, one pull at a time, reading no
+ * further; `None` if there is none.
+ *
+ * @category folding
+ * @since 1.0.0
+ */
+export function findFirstMapSeq<A, B>(
+  f: (a: A) => O.Option<B>,
+): (fa: AsyncIterable<A>) => T.Task<O.Option<B>> {
+  return findFirstMapPar(f, 1);
+}
+
+/**
+ * The first element that passes the predicate, by source position, pulling
+ * up to `limit` elements at a time; `None` if there is none. See
+ * [`findFirstMapPar`](#findfirstmappar).
+ *
+ * @category folding
+ * @since 1.0.0
+ */
+export function findFirstPar<A, B extends A>(
+  refinement: Refinement<A, B>,
+  limit: number,
+): (fa: AsyncIterable<A>) => T.Task<O.Option<B>>;
+export function findFirstPar<A>(
+  predicate: Predicate<A>,
+  limit: number,
+): <B extends A>(fb: AsyncIterable<B>) => T.Task<O.Option<B>>;
+export function findFirstPar<A>(
+  predicate: Predicate<A>,
+  limit: number,
+): (fa: AsyncIterable<A>) => T.Task<O.Option<A>>;
+export function findFirstPar<A>(
+  predicate: Predicate<A>,
+  limit: number,
+): (fa: AsyncIterable<A>) => T.Task<O.Option<A>> {
+  return findFirstMapPar((a: A) => (predicate(a) ? O.some(a) : O.none), limit);
+}
+
+/**
+ * The first element that passes the predicate, one pull at a time, reading
+ * no further; `None` if there is none.
+ *
+ * @category folding
+ * @since 1.0.0
+ */
+export function findFirstSeq<A, B extends A>(
+  refinement: Refinement<A, B>,
+): (fa: AsyncIterable<A>) => T.Task<O.Option<B>>;
+export function findFirstSeq<A>(
+  predicate: Predicate<A>,
+): <B extends A>(fb: AsyncIterable<B>) => T.Task<O.Option<B>>;
+export function findFirstSeq<A>(
+  predicate: Predicate<A>,
+): (fa: AsyncIterable<A>) => T.Task<O.Option<A>>;
+export function findFirstSeq<A>(
+  predicate: Predicate<A>,
+): (fa: AsyncIterable<A>) => T.Task<O.Option<A>> {
+  return findFirstPar(predicate, 1);
+}
+
+/**
+ * Whether an element passes the predicate, pulling up to `limit` elements
+ * at a time. Once one passes, no new pull starts, and the fold resolves when
+ * the pulls in flight finish.
+ *
+ * @category folding
+ * @since 1.0.0
+ */
+export function somePar<A>(
+  predicate: Predicate<A>,
+  limit: number,
+): (fa: AsyncIterable<A>) => T.Task<boolean> {
+  assertLimit(limit);
+
+  return (fa) => () => {
+    let found = false;
+
+    return reduceUntilWithIndexLimitedLazy<A, undefined>(
+      limit,
+      () => !found,
+      () => undefined,
+      (_, __, a) => {
+        if (!found && predicate(a)) {
+          found = true;
+        }
+        return undefined;
+      },
+    )(fa)().then(() => found);
+  };
+}
+
+/**
+ * Whether an element passes the predicate, one pull at a time, reading no
+ * further than the first that does.
+ *
+ * @category folding
+ * @since 1.0.0
+ */
+export function someSeq<A>(
+  predicate: Predicate<A>,
+): (fa: AsyncIterable<A>) => T.Task<boolean> {
+  return somePar(predicate, 1);
+}
+
+/**
+ * Whether every element passes the predicate, pulling up to `limit`
+ * elements at a time. Once one fails, no new pull starts, and the fold
+ * resolves when the pulls in flight finish.
+ *
+ * @category folding
+ * @since 1.0.0
+ */
+export function everyPar<A>(
+  predicate: Predicate<A>,
+  limit: number,
+): (fa: AsyncIterable<A>) => T.Task<boolean> {
+  const failsOne = somePar((a: A) => !predicate(a), limit);
+  return (fa) => T.map((fails: boolean) => !fails)(failsOne(fa));
+}
+
+/**
+ * Whether every element passes the predicate, one pull at a time, reading no
+ * further than the first that doesn't.
+ *
+ * @category folding
+ * @since 1.0.0
+ */
+export function everySeq<A>(
+  predicate: Predicate<A>,
+): (fa: AsyncIterable<A>) => T.Task<boolean> {
+  return everyPar(predicate, 1);
+}
+
+/**
+ * The first element, with one pull; `None` if there is none. A failed read
+ * rejects, as the other folds do.
+ *
+ * @category folding
+ * @since 1.0.0
+ */
+export const head =
+  <A>(fa: AsyncIterable<A>): T.Task<O.Option<A>> =>
+  () =>
+    consume(fa)().catch((cause: unknown) => {
+      throw foldError(cause);
+    });

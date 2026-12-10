@@ -388,6 +388,20 @@ The old names still work in 1.x as aliases. They will be removed in 2.0.0.
 - The `Compactable`, `Filterable` and `FilterableWithIndex` instances in every
   module, and in `Iterable` the `Foldable` and `FoldableWithIndex` instances,
   with `reduceRight` and `reduceRightWithIndex`.
+- Stream utilities in `Iterable` and `AsyncIterable`, under `ReadonlyArray`'s
+  names: `takeLeft`, `dropLeft`, `takeLeftWhile`, `dropLeftWhile`, `zip`,
+  `zipWith`, `scanLeft`, `chunksOf`, `concat`, `append` and `prepend` (with
+  `concatW`, `appendW` and `prependW`), and the constructor `replicate`.
+  Counts are rounded toward zero, and below 1 take or drop nothing, as
+  `ReadonlyArray` documents. Under parallel pulls `takeLeft(n)` reads the
+  source `n` times at most, `zip` pairs the k-th pulls, `chunksOf` chunks hold
+  consecutive positions, and `takeLeftWhile`, `dropLeftWhile` and `scanLeft`
+  decide in source order.
+- Folds that stop at the answer: `findFirst`, `findFirstMap`, `some`, `every`
+  and `head` in `Iterable`; `findFirstSeq`, `findFirstPar`,
+  `findFirstMapSeq`, `findFirstMapPar`, `someSeq`, `somePar`, `everySeq`,
+  `everyPar` and `head` in `AsyncIterable`. `findFirstPar` gives the first
+  match by position, as `findFirstSeq` does.
 - The [API reference](https://velocityzen.github.io/fp-ts-iterators/) is now a
   searchable site with light and dark themes.
 

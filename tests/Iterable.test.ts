@@ -505,3 +505,122 @@ describe("Iterable partition, separate and the folds from the right", () => {
     ).toBe("b1a0");
   });
 });
+
+describe("Iterable stream utilities", () => {
+  test("takeLeft and dropLeft, with counts rounded toward zero", () => {
+    expect(pipe([1, 2, 3], I.takeLeft(2), I.toArray)).toStrictEqual([1, 2]);
+    expect(pipe([1, 2, 3], I.takeLeft(-1), I.toArray)).toStrictEqual([]);
+    expect(pipe([1, 2, 3], I.takeLeft(2.9), I.toArray)).toStrictEqual([1, 2]);
+    expect(pipe([1, 2, 3], I.dropLeft(2), I.toArray)).toStrictEqual([3]);
+    expect(pipe([1, 2, 3], I.dropLeft(NaN), I.toArray)).toStrictEqual([
+      1, 2, 3,
+    ]);
+  });
+
+  test("takeLeft ends an endless iterable", () => {
+    expect(
+      pipe(I.replicate(Infinity, "a"), I.takeLeft(3), I.toArray),
+    ).toStrictEqual(["a", "a", "a"]);
+  });
+
+  test("takeLeftWhile and dropLeftWhile", () => {
+    expect(
+      pipe(
+        [1, 2, 5, 1],
+        I.takeLeftWhile((n) => n < 3),
+        I.toArray,
+      ),
+    ).toStrictEqual([1, 2]);
+    expect(
+      pipe(
+        [1, 2, 5, 1],
+        I.dropLeftWhile((n) => n < 3),
+        I.toArray,
+      ),
+    ).toStrictEqual([5, 1]);
+  });
+
+  test("zip and zipWith stop at the shorter iterable", () => {
+    expect(pipe([1, 2, 3], I.zip(["a", "b"]), I.toArray)).toStrictEqual([
+      [1, "a"],
+      [2, "b"],
+    ]);
+    expect(
+      pipe(
+        [1, 2],
+        I.zipWith([10, 20, 30], (a, b: number) => a + b),
+        I.toArray,
+      ),
+    ).toStrictEqual([11, 22]);
+  });
+
+  test("scanLeft gives the running results", () => {
+    expect(
+      pipe(
+        [1, 2, 3],
+        I.scanLeft(0, (b, a: number) => b + a),
+        I.toArray,
+      ),
+    ).toStrictEqual([0, 1, 3, 6]);
+  });
+
+  test("chunksOf groups into arrays, the last one shorter", () => {
+    expect(pipe([1, 2, 3, 4, 5], I.chunksOf(2), I.toArray)).toStrictEqual([
+      [1, 2],
+      [3, 4],
+      [5],
+    ]);
+    expect(pipe([1, 2], I.chunksOf(0), I.toArray)).toStrictEqual([[1], [2]]);
+  });
+
+  test("concat, append and prepend", () => {
+    expect(
+      pipe([2], I.concat([3]), I.append(4), I.prepend(1), I.toArray),
+    ).toStrictEqual([1, 2, 3, 4]);
+    const widened: Iterable<number | string | boolean | null> = pipe(
+      [1],
+      I.concatW(["a"]),
+      I.appendW(true as const),
+      I.prependW(null),
+    );
+    expect(I.toArray(widened)).toStrictEqual([null, 1, "a", true]);
+  });
+
+  test("the folds stop at the answer", () => {
+    expect(
+      pipe(
+        [1, 2, 3],
+        I.findFirst((n) => n > 1),
+      ),
+    ).toStrictEqual(O.some(2));
+    expect(
+      pipe(
+        [1, 2, 3],
+        I.findFirstMap((n) => (n > 1 ? O.some(n * 10) : O.none)),
+      ),
+    ).toStrictEqual(O.some(20));
+    expect(
+      pipe(
+        I.replicate(Infinity, 1),
+        I.some((n) => n === 1),
+      ),
+    ).toBe(true);
+    expect(
+      pipe(
+        I.replicate(Infinity, 1),
+        I.every((n) => n === 2),
+      ),
+    ).toBe(false);
+    expect(I.head(I.replicate(Infinity, "x"))).toStrictEqual(O.some("x"));
+    expect(I.head([])).toStrictEqual(O.none);
+  });
+
+  test("every with a refinement narrows the iterable", () => {
+    const xs: Iterable<string | number> = ["a", "b"];
+    const isString = (x: string | number): x is string => typeof x === "string";
+    if (I.every(isString)(xs)) {
+      const strings: Iterable<string> = xs;
+      expect(I.toArray(strings)).toStrictEqual(["a", "b"]);
+    }
+  });
+});

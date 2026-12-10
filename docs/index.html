@@ -115,6 +115,10 @@ start at once, and above that each pull that brings a value starts up to two
 more, so a short source is pulled at most about 256 plus twice its length
 times, whatever the limit.</li>
 </ul>
+<p><code>findFirstSeq</code>, <code>findFirstMapSeq</code>, <code>someSeq</code> and <code>everySeq</code> stop at the
+answer, and their <code>*Par</code> twins stop starting pulls once it is known.
+<code>findFirstPar</code> waits for the pulls in flight before it answers, so it gives the
+first match by source position, as <code>findFirstSeq</code> does.</p>
 <p>The <code>AsyncIterableEither</code> folds stop at the first <code>Left</code> and return it in a
 <code>TaskEither</code>. The <code>AsyncIterableOption</code> folds stop at the first <code>None</code> and
 return the values before it.</p>
@@ -140,6 +144,10 @@ its values out in source order under parallel pulls. Without it, values from
 neighbouring inner iterables can interleave.</li>
 <li><code>filter</code> and <code>flatMapIterable</code> can hand out elements in a different order
 either way.</li>
+<li><code>takeLeft</code>, <code>zip</code>, <code>scanLeft</code> and <code>chunksOf</code> give pull <code>k</code> the <code>k</code>-th
+result, so <code>keepOrder</code> puts them in source order. <code>takeLeftWhile</code>,
+<code>dropLeftWhile</code> and <code>scanLeft</code> decide by source position, so under parallel
+pulls they keep the same elements as one pull at a time.</li>
 <li><code>mapWithIndex</code> and the other <code>*WithIndex</code> combinators number elements in the
 order their pulls started: the source position for a source read directly or
 through one-to-one combinators, whatever order the values arrive in.</li>

@@ -32,6 +32,18 @@ export function assertLimit(limit: number): void {
 }
 
 /**
+ * The error a fold rejects with when a read fails, the failure as its cause.
+ *
+ * @internal
+ */
+export function foldError(cause: unknown): Error {
+  return Error(
+    "This should never have happened. Use AsyncIterableEither or AsyncIterableOption tryCatch function to handle errors",
+    { cause },
+  );
+}
+
+/**
  * Same as `reduceUntilWithIndexLimited`, but `b` is called once per run,
  * so a reducer that mutates its accumulator never sees a previous run's result.
  */
@@ -70,12 +82,7 @@ export function reduceUntilWithIndexLimitedLazy<A, B>(
           .catch((cause: unknown) => {
             isDone = true;
 
-            reject(
-              Error(
-                "This should never have happened. Use AsyncIterableEither or AsyncIterableOption tryCatch function to handle errors",
-                { cause },
-              ),
-            );
+            reject(foldError(cause));
           });
       }
 

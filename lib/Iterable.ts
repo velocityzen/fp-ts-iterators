@@ -47,6 +47,7 @@ import { Option } from "fp-ts/lib/Option.js";
 import { Pointed1 } from "fp-ts/lib/Pointed.js";
 import { Predicate } from "fp-ts/lib/Predicate.js";
 import * as RA from "fp-ts/lib/ReadonlyArray.js";
+import { ReadonlyNonEmptyArray } from "fp-ts/lib/ReadonlyNonEmptyArray.js";
 import { Refinement } from "fp-ts/lib/Refinement.js";
 import { Separated } from "fp-ts/lib/Separated.js";
 import { Unfoldable1 } from "fp-ts/lib/Unfoldable.js";
@@ -55,9 +56,11 @@ import { LazyArg, identity, pipe } from "fp-ts/lib/function.js";
 import {
   asUnit as asUnit_,
   as as as_,
+  chunkSize,
   dual,
   tapIO as tapIO_,
   tap as tap_,
+  toCount,
 } from "./internal.js";
 import { splitSync } from "./internalSplit.js";
 
@@ -724,6 +727,278 @@ export const uniqBy =
   });
 
 /**
+ * Keeps the first `n` elements. `n` is rounded toward zero, and below 1
+ * keeps none (`NaN` included), and reads the source no further.
+ *
+ * @category combinators
+ * @since 1.0.0
+ */
+export const takeLeft =
+  (n: number) =>
+  <A>(fa: Iterable<A>): Iterable<A> => ({
+    *[Symbol.iterator]() {
+      const count = toCount(n);
+      if (count <= 0) {
+        return;
+      }
+
+      let taken = 0;
+      for (const a of fa) {
+        yield a;
+        if (++taken >= count) {
+          return;
+        }
+      }
+    },
+  });
+
+/**
+ * Drops the first `n` elements, as `ReadonlyArray.dropLeft` does. `n` is
+ * rounded toward zero, and below 1 drops none (`NaN` included).
+ *
+ * @category combinators
+ * @since 1.0.0
+ */
+export const dropLeft =
+  (n: number) =>
+  <A>(fa: Iterable<A>): Iterable<A> => ({
+    *[Symbol.iterator]() {
+      const count = toCount(n);
+      let i = 0;
+      for (const a of fa) {
+        if (i++ >= count) {
+          yield a;
+        }
+      }
+    },
+  });
+
+/**
+ * Keeps the elements up to the first that fails the predicate, and reads the
+ * source no further.
+ *
+ * @category combinators
+ * @since 1.0.0
+ */
+export const takeLeftWhile: {
+  <A, B extends A>(
+    refinement: Refinement<A, B>,
+  ): (fa: Iterable<A>) => Iterable<B>;
+  <A>(predicate: Predicate<A>): <B extends A>(fb: Iterable<B>) => Iterable<B>;
+  <A>(predicate: Predicate<A>): (fa: Iterable<A>) => Iterable<A>;
+} =
+  <A>(predicate: Predicate<A>) =>
+  (fa: Iterable<A>): Iterable<A> => ({
+    *[Symbol.iterator]() {
+      for (const a of fa) {
+        if (!predicate(a)) {
+          return;
+        }
+        yield a;
+      }
+    },
+  });
+
+/**
+ * Drops the elements up to the first that fails the predicate, and keeps
+ * that one and every one after it.
+ *
+ * @category combinators
+ * @since 1.0.0
+ */
+export const dropLeftWhile: {
+  // first, so an untyped predicate gets its type from the pipe; it keeps
+  // `A`, since elements after the first failure can pass or fail
+  <A, B extends A>(
+    refinement: Refinement<A, B>,
+  ): (fa: Iterable<A>) => Iterable<A>;
+  <A>(predicate: Predicate<A>): <B extends A>(fb: Iterable<B>) => Iterable<B>;
+  <A>(predicate: Predicate<A>): (fa: Iterable<A>) => Iterable<A>;
+} =
+  <A>(predicate: Predicate<A>) =>
+  (fa: Iterable<A>): Iterable<A> => ({
+    *[Symbol.iterator]() {
+      let isDropping = true;
+      for (const a of fa) {
+        if (isDropping && predicate(a)) {
+          continue;
+        }
+        isDropping = false;
+        yield a;
+      }
+    },
+  });
+
+/**
+ * Pairs the elements of both iterables by position, through `f`, as
+ * `ReadonlyArray.zipWith` does, until either ends. `fb` is read only after
+ * `fa` gives an element, and both are closed at the end.
+ *
+ * @category combinators
+ * @since 1.0.0
+ */
+export const zipWith =
+  <A, B, C>(fb: Iterable<B>, f: (a: A, b: B) => C) =>
+  (fa: Iterable<A>): Iterable<C> => ({
+    *[Symbol.iterator]() {
+      const iteratorA = fa[Symbol.iterator]();
+      const iteratorB = fb[Symbol.iterator]();
+      try {
+        for (;;) {
+          const a = iteratorA.next();
+          if (a.done === true) {
+            return;
+          }
+          const b = iteratorB.next();
+          if (b.done === true) {
+            return;
+          }
+          yield f(a.value, b.value);
+        }
+      } finally {
+        iteratorA.return?.();
+        iteratorB.return?.();
+      }
+    },
+  });
+
+/**
+ * Pairs the elements of both iterables by position, until either ends. See
+ * [`zipWith`](#zipwith).
+ *
+ * @category combinators
+ * @since 1.0.0
+ */
+export const zip =
+  <B>(fb: Iterable<B>) =>
+  <A>(fa: Iterable<A>): Iterable<readonly [A, B]> =>
+    zipWith(fb, (a: A, b: B): readonly [A, B] => [a, b])(fa);
+
+/**
+ * The running results of a reduce: `b`, then `f(b, a)` after each element,
+ * as `ReadonlyArray.scanLeft` gives.
+ *
+ * @category combinators
+ * @since 1.0.0
+ */
+export const scanLeft =
+  <A, B>(b: B, f: (b: B, a: A) => B) =>
+  (fa: Iterable<A>): Iterable<B> => ({
+    *[Symbol.iterator]() {
+      let out = b;
+      yield out;
+      for (const a of fa) {
+        out = f(out, a);
+        yield out;
+      }
+    },
+  });
+
+/**
+ * Groups the elements into arrays of `n`, as `ReadonlyArray.chunksOf` does;
+ * the last can be shorter. `n` is rounded toward zero, and below 1 (`NaN`
+ * included) counts as 1.
+ *
+ * @category combinators
+ * @since 1.0.0
+ */
+export const chunksOf =
+  (n: number) =>
+  <A>(fa: Iterable<A>): Iterable<ReadonlyNonEmptyArray<A>> => ({
+    *[Symbol.iterator]() {
+      const size = chunkSize(n);
+      let chunk: Array<A> = [];
+      for (const a of fa) {
+        chunk.push(a);
+        if (chunk.length >= size) {
+          yield chunk as unknown as ReadonlyNonEmptyArray<A>;
+          chunk = [];
+        }
+      }
+      if (chunk.length > 0) {
+        yield chunk as unknown as ReadonlyNonEmptyArray<A>;
+      }
+    },
+  });
+
+/**
+ * The elements of `first`, then those of `second`.
+ *
+ * @category combinators
+ * @since 1.0.0
+ */
+export const concatW =
+  <B>(second: Iterable<B>) =>
+  <A>(first: Iterable<A>): Iterable<A | B> =>
+    altW(() => second)(first);
+
+/**
+ * The elements of `first`, then those of `second`.
+ *
+ * @category combinators
+ * @since 1.0.0
+ */
+export const concat: <A>(
+  second: Iterable<A>,
+) => (first: Iterable<A>) => Iterable<A> = concatW;
+
+/**
+ * The elements of `init`, then `end`.
+ *
+ * @category combinators
+ * @since 1.0.0
+ */
+export const appendW =
+  <B>(end: B) =>
+  <A>(init: Iterable<A>): Iterable<A | B> =>
+    concatW([end])(init);
+
+/**
+ * The elements of `init`, then `end`.
+ *
+ * @category combinators
+ * @since 1.0.0
+ */
+export const append: <A>(end: A) => (init: Iterable<A>) => Iterable<A> =
+  appendW;
+
+/**
+ * `head`, then the elements of `tail`.
+ *
+ * @category combinators
+ * @since 1.0.0
+ */
+export const prependW =
+  <B>(head: B) =>
+  <A>(tail: Iterable<A>): Iterable<A | B> =>
+    concatW(tail)([head]);
+
+/**
+ * `head`, then the elements of `tail`.
+ *
+ * @category combinators
+ * @since 1.0.0
+ */
+export const prepend: <A>(head: A) => (tail: Iterable<A>) => Iterable<A> =
+  prependW;
+
+/**
+ * `a`, `n` times: `n` is rounded down, below 1 (`NaN` included) gives
+ * nothing, and `Infinity` repeats forever.
+ *
+ * @category constructors
+ * @since 1.0.0
+ */
+export const replicate = <A>(n: number, a: A): Iterable<A> => ({
+  *[Symbol.iterator]() {
+    const count = Math.floor(n);
+    for (let i = 0; i < count; i++) {
+      yield a;
+    }
+  },
+});
+
+/**
  * @category mapping
  * @since 1.0.0
  */
@@ -957,4 +1232,85 @@ export const FoldableWithIndex: FoldableWithIndex1<URI, number> = {
     return (fa, f) => foldMapWithIndexM(f)(fa);
   },
   reduceRightWithIndex: (fa, b, f) => reduceRightWithIndex(b, f)(fa),
+};
+
+/**
+ * The first `Some` that `f` gives, reading no further; `None` if there is
+ * none.
+ *
+ * @category folding
+ * @since 1.0.0
+ */
+export const findFirstMap =
+  <A, B>(f: (a: A) => Option<B>) =>
+  (fa: Iterable<A>): Option<B> => {
+    for (const a of fa) {
+      const b = f(a);
+      if (O.isSome(b)) {
+        return b;
+      }
+    }
+    return O.none;
+  };
+
+/**
+ * The first element that passes the predicate, reading no further; `None` if
+ * there is none.
+ *
+ * @category folding
+ * @since 1.0.0
+ */
+export const findFirst: {
+  <A, B extends A>(
+    refinement: Refinement<A, B>,
+  ): (fa: Iterable<A>) => Option<B>;
+  <A>(predicate: Predicate<A>): <B extends A>(fb: Iterable<B>) => Option<B>;
+  <A>(predicate: Predicate<A>): (fa: Iterable<A>) => Option<A>;
+} = <A>(predicate: Predicate<A>) =>
+  findFirstMap((a: A) => (predicate(a) ? O.some(a) : O.none));
+
+/**
+ * Whether an element passes the predicate, reading no further than the
+ * first that does.
+ *
+ * @category folding
+ * @since 1.0.0
+ */
+export const some =
+  <A>(predicate: Predicate<A>) =>
+  (fa: Iterable<A>): boolean => {
+    for (const a of fa) {
+      if (predicate(a)) {
+        return true;
+      }
+    }
+    return false;
+  };
+
+/**
+ * Whether every element passes the predicate, reading no further than the
+ * first that doesn't.
+ *
+ * @category folding
+ * @since 1.0.0
+ */
+export function every<A, B extends A>(
+  refinement: Refinement<A, B>,
+): Refinement<Iterable<A>, Iterable<B>>;
+export function every<A>(predicate: Predicate<A>): Predicate<Iterable<A>>;
+export function every<A>(predicate: Predicate<A>): Predicate<Iterable<A>> {
+  return (fa) => !some((a: A) => !predicate(a))(fa);
+}
+
+/**
+ * The first element, reading no further; `None` if there is none.
+ *
+ * @category folding
+ * @since 1.0.0
+ */
+export const head = <A>(fa: Iterable<A>): Option<A> => {
+  for (const a of fa) {
+    return O.some(a);
+  }
+  return O.none;
 };

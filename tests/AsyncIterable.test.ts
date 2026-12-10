@@ -1525,3 +1525,164 @@ describe("AsyncIterable partition", () => {
     ).toStrictEqual([5, 7]);
   });
 });
+
+describe("AsyncIterable stream utilities", () => {
+  const run = <A>(fa: AsyncIterable<A>) => AI.toArraySeq<A>()(fa)();
+
+  test("takeLeft ends an endless iterable, and reads only what it keeps", async () => {
+    let pulls = 0;
+    const endless = AI.makeByTaskWithIndex((i) => () => {
+      pulls++;
+      return Promise.resolve(O.some(i));
+    });
+
+    expect(
+      await pipe(endless, AI.takeLeft(3), AI.toArrayPar(10))(),
+    ).toHaveLength(3);
+    expect(pulls).toBe(3);
+    expect(
+      await run(pipe(AI.replicate(Infinity, "a"), AI.takeLeft(2))),
+    ).toStrictEqual(["a", "a"]);
+  });
+
+  test("dropLeft, takeLeftWhile and dropLeftWhile", async () => {
+    const source = () => AI.fromIterable([1, 2, 5, 1]);
+
+    expect(await run(pipe(source(), AI.dropLeft(2)))).toStrictEqual([5, 1]);
+    expect(
+      await run(
+        pipe(
+          source(),
+          AI.takeLeftWhile((n) => n < 3),
+        ),
+      ),
+    ).toStrictEqual([1, 2]);
+    expect(
+      await run(
+        pipe(
+          source(),
+          AI.dropLeftWhile((n) => n < 3),
+        ),
+      ),
+    ).toStrictEqual([5, 1]);
+  });
+
+  test("takeLeftWhile decides by position under parallel pulls", async () => {
+    // the elements after the first failure finish first
+    const slowFirst = AI.makeByTaskWithIndex((i) =>
+      i < 4 ? T.delay((4 - i) * 5)(T.of(O.some(i))) : T.of(O.none),
+    );
+
+    expect(
+      await pipe(
+        slowFirst,
+        AI.takeLeftWhile((n) => n !== 1),
+        AI.toArrayPar(4),
+      )(),
+    ).toStrictEqual([0]);
+  });
+
+  test("zip pairs by position, and scanLeft runs in order", async () => {
+    expect(
+      await run(
+        pipe(AI.fromIterable([1, 2, 3]), AI.zip(AI.fromIterable(["a", "b"]))),
+      ),
+    ).toStrictEqual([
+      [1, "a"],
+      [2, "b"],
+    ]);
+    expect(
+      await pipe(
+        AI.fromIterable([1, 2, 3]),
+        AI.scanLeft("", (b, a: number) => `${b}${a}`),
+        AI.toArrayPar(4, { keepOrder: true }),
+      )(),
+    ).toStrictEqual(["", "1", "12", "123"]);
+  });
+
+  test("chunksOf holds positions in order, whatever order parallel pulls finish in", async () => {
+    const reversed = AI.makeByTaskWithIndex((i) =>
+      i < 5 ? T.delay((5 - i) * 3)(T.of(O.some(i))) : T.of(O.none),
+    );
+
+    expect(
+      await pipe(
+        reversed,
+        AI.chunksOf(2),
+        AI.toArrayPar(3, { keepOrder: true }),
+      )(),
+    ).toStrictEqual([[0, 1], [2, 3], [4]]);
+  });
+
+  test("a failed read rejects its chunk", async () => {
+    const out = await pipe(
+      AI.fromIterable([1, 2, 3, 4]),
+      AI.map((n) => {
+        if (n === 3) {
+          throw new Error("three");
+        }
+        return n;
+      }),
+      AI.chunksOf(2),
+      AIE.tryCatch(String),
+      AI.toArraySeq(),
+    )();
+
+    expect(out).toStrictEqual([E.right([1, 2]), E.left("Error: three")]);
+  });
+
+  test("concat, append and prepend", async () => {
+    expect(
+      await run(
+        pipe(
+          AI.fromIterable([2]),
+          AI.concat(AI.fromIterable([3])),
+          AI.append(4),
+          AI.prepend(1),
+        ),
+      ),
+    ).toStrictEqual([1, 2, 3, 4]);
+  });
+
+  test("the folds", async () => {
+    const source = () => AI.fromIterable([1, 2, 3, 4]);
+
+    expect(
+      await AI.findFirstSeq((n: number) => n > 1)(source())(),
+    ).toStrictEqual(O.some(2));
+    expect(
+      await AI.findFirstPar((n: number) => n > 1, 3)(source())(),
+    ).toStrictEqual(O.some(2));
+    expect(
+      await AI.findFirstMapSeq((n: number) =>
+        n > 2 ? O.some(`${n}`) : O.none,
+      )(source())(),
+    ).toStrictEqual(O.some("3"));
+    expect(await AI.someSeq((n: number) => n > 3)(source())()).toBe(true);
+    expect(await AI.somePar((n: number) => n > 4, 2)(source())()).toBe(false);
+    expect(await AI.everySeq((n: number) => n > 0)(source())()).toBe(true);
+    expect(await AI.everyPar((n: number) => n > 1, 2)(source())()).toBe(false);
+    expect(await AI.head(source())()).toStrictEqual(O.some(1));
+    expect(await AI.head(AI.fromIterable([]))()).toStrictEqual(O.none);
+  });
+
+  test("findFirstPar gives the first by position, even when a later match finishes first", async () => {
+    const slowFirst = AI.makeByTaskWithIndex((i) =>
+      i < 4 ? T.delay((4 - i) * 5)(T.of(O.some(i))) : T.of(O.none),
+    );
+
+    expect(
+      await AI.findFirstPar((n: number) => n >= 1, 4)(slowFirst)(),
+    ).toStrictEqual(O.some(1));
+  });
+
+  test("head rejects as the other folds do", async () => {
+    const failing = AI.makeByTask(
+      () => () => Promise.reject(new Error("boom")),
+    );
+
+    await expect(AI.head(failing)()).rejects.toThrow(
+      "This should never have happened",
+    );
+  });
+});

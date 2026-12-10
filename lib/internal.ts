@@ -39,6 +39,26 @@ import { flow } from "fp-ts/lib/function.js";
 
 export * from "./internalGenerics.js";
 
+/**
+ * A count as `ReadonlyArray.takeLeft` and `dropLeft` read one: rounded toward
+ * zero, `NaN` as 0.
+ *
+ * @internal
+ */
+export function toCount(n: number): number {
+  return Number.isNaN(n) ? 0 : Math.trunc(n);
+}
+
+/**
+ * A chunk size as `ReadonlyArray.chunksOf` reads one: rounded toward zero, at
+ * least 1, and at most the largest safe integer, so positions stay exact.
+ *
+ * @internal
+ */
+export function chunkSize(n: number): number {
+  return Math.min(Number.MAX_SAFE_INTEGER, Math.max(1, toCount(n)));
+}
+
 /** @internal */
 export function as<F extends URIS4>(
   F: Functor4<F>,

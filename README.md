@@ -114,6 +114,11 @@ A pipeline runs when a fold pulls it. Each fold comes in two versions:
   more, so a short source is pulled at most about 256 plus twice its length
   times, whatever the limit.
 
+`findFirstSeq`, `findFirstMapSeq`, `someSeq` and `everySeq` stop at the
+answer, and their `*Par` twins stop starting pulls once it is known.
+`findFirstPar` waits for the pulls in flight before it answers, so it gives the
+first match by source position, as `findFirstSeq` does.
+
 The `AsyncIterableEither` folds stop at the first `Left` and return it in a
 `TaskEither`. The `AsyncIterableOption` folds stop at the first `None` and
 return the values before it.
@@ -143,6 +148,10 @@ const inOrder = pipe(
   neighbouring inner iterables can interleave.
 - `filter` and `flatMapIterable` can hand out elements in a different order
   either way.
+- `takeLeft`, `zip`, `scanLeft` and `chunksOf` give pull `k` the `k`-th
+  result, so `keepOrder` puts them in source order. `takeLeftWhile`,
+  `dropLeftWhile` and `scanLeft` decide by source position, so under parallel
+  pulls they keep the same elements as one pull at a time.
 - `mapWithIndex` and the other `*WithIndex` combinators number elements in the
   order their pulls started: the source position for a source read directly or
   through one-to-one combinators, whatever order the values arrive in.

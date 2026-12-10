@@ -47,6 +47,10 @@ const folders: Array<[string, (limit: number) => unknown]> = [
     "AIO.foldMapPar",
     (limit) => AIO.foldMapPar(N.MonoidSum, limit)((a: number) => a),
   ],
+  ["AI.findFirstPar", (limit) => AI.findFirstPar(() => true, limit)],
+  ["AI.findFirstMapPar", (limit) => AI.findFirstMapPar(O.some, limit)],
+  ["AI.somePar", (limit) => AI.somePar(() => true, limit)],
+  ["AI.everyPar", (limit) => AI.everyPar(() => true, limit)],
   [
     "reduceUntilWithIndexLimited",
     (limit) =>
