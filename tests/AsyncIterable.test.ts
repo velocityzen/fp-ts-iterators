@@ -1686,3 +1686,87 @@ describe("AsyncIterable stream utilities", () => {
     );
   });
 });
+
+// MM-1285: a parallel fold that stops early must not starve its own slow
+// pull. While one pull waited on macrotasks, the others answering in
+// microtasks kept starting new pulls, so the slow one never finished and an
+// endless source never stopped.
+describe("Par folds / a slow pull among fast ones", () => {
+  // the source ends here, so a fold that starves the slow pull still
+  // finishes, but only after reading every element
+  const cap = 2_000_000;
+
+  // element `at` takes 10 macrotask hops; the others answer in microtasks
+  function slowAt<A>(at: number, value: (i: number) => A) {
+    const read = { count: 0 };
+    const source = AI.makeByTaskWithIndex((i) => async () => {
+      read.count++;
+      if (i === at) {
+        for (let hop = 0; hop < 10; hop++) {
+          await new Promise((resolve) => setImmediate(resolve));
+        }
+      }
+      return i < cap ? O.some(value(i)) : O.none;
+    });
+    return { source, read };
+  }
+
+  test("somePar answers from the slow element", async () => {
+    const { source, read } = slowAt(0, identity);
+
+    expect(await AI.somePar((n: number) => n === 0, 4)(source)()).toBe(true);
+    expect(read.count).toBeLessThan(cap / 4);
+  });
+
+  test("everyPar answers from the slow element", async () => {
+    const { source, read } = slowAt(3, identity);
+
+    expect(await AI.everyPar((n: number) => n !== 3, 300)(source)()).toBe(
+      false,
+    );
+    expect(read.count).toBeLessThan(cap / 4);
+  });
+
+  test("findFirstPar answers from the slow element", async () => {
+    const { source, read } = slowAt(0, identity);
+
+    expect(
+      await AI.findFirstPar((n: number) => n === 0, 2)(source)(),
+    ).toStrictEqual(O.some(0));
+    expect(read.count).toBeLessThan(cap / 4);
+  });
+
+  test("somePar answers from an element waiting on timers", async () => {
+    const read = { count: 0 };
+    const source = AI.makeByTaskWithIndex((i) => async () => {
+      read.count++;
+      if (i === 0) {
+        for (let hop = 0; hop < 3; hop++) {
+          await new Promise((resolve) => setTimeout(resolve, 0));
+        }
+      }
+      return i < cap ? O.some(i) : O.none;
+    });
+
+    expect(await AI.somePar((n: number) => n === 0, 8)(source)()).toBe(true);
+    expect(read.count).toBeLessThan(cap / 4);
+  });
+
+  test("AsyncIterableEither.toArrayPar stops at a slow Left", async () => {
+    const { source, read } = slowAt(0, (i) =>
+      i === 0 ? E.left("slow") : E.right(i),
+    );
+
+    expect(await AIE.toArrayPar(8)(source)()).toStrictEqual(E.left("slow"));
+    expect(read.count).toBeLessThan(cap / 4);
+  });
+
+  test("AsyncIterableOption.toArrayPar stops at a slow None", async () => {
+    const { source, read } = slowAt(0, (i) => (i === 0 ? O.none : O.some(i)));
+
+    expect(
+      await AIO.toArrayPar(8, { keepOrder: true })(source)(),
+    ).toStrictEqual([]);
+    expect(read.count).toBeLessThan(cap / 4);
+  });
+});

@@ -124,6 +124,12 @@ start at once, and above that each pull that brings a value starts up to two
 more, so a short source is pulled at most about 256 plus twice its length
 times, whatever the limit.</li>
 </ul>
+<p>A <code>*Par</code> fold also leaves room for the rest of the program. Once 16,384 of its
+pulls have finished without the event loop getting a turn, it starts no new
+pull until the event loop has had one. A pull waiting on a timer or I/O then
+finishes even while the others answer at once, and timers elsewhere still fire
+during a long fold. <code>*Seq</code> folds need no such pause: while their one pull
+waits, the event loop runs.</p>
 <p><code>findFirstSeq</code>, <code>findFirstMapSeq</code>, <code>someSeq</code> and <code>everySeq</code> stop at the
 answer, and their <code>*Par</code> twins stop starting pulls once it is known.
 <code>findFirstPar</code> waits for the pulls in flight before it answers, so it gives the

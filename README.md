@@ -124,6 +124,13 @@ A pipeline runs when a fold pulls it. Each fold comes in two versions:
   more, so a short source is pulled at most about 256 plus twice its length
   times, whatever the limit.
 
+A `*Par` fold also leaves room for the rest of the program. Once 16,384 of its
+pulls have finished without the event loop getting a turn, it starts no new
+pull until the event loop has had one. A pull waiting on a timer or I/O then
+finishes even while the others answer at once, and timers elsewhere still fire
+during a long fold. `*Seq` folds need no such pause: while their one pull
+waits, the event loop runs.
+
 `findFirstSeq`, `findFirstMapSeq`, `someSeq` and `everySeq` stop at the
 answer, and their `*Par` twins stop starting pulls once it is known.
 `findFirstPar` waits for the pulls in flight before it answers, so it gives the

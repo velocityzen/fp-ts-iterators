@@ -431,6 +431,10 @@ If your 0.6.5 code works around one of these, the workaround can go:
   - `flatMap` hung on an empty source, and could hang under parallel pulls.
     Do notation with `bind` hung.
   - Folds over `fromAsyncGenerator` never finished.
+  - A parallel fold that stops early, such as `AsyncIterableEither`'s at a
+    `Left`, hung on an endless source when the element that decides it waited
+    on a timer or I/O while the others answered at once; on a finite source it
+    read everything first. Timers elsewhere did not fire in the meantime.
 - **Out of memory:**
   - Filters ran out of memory on long runs of rejected elements: 2.3 GB for 2
     million in a row.

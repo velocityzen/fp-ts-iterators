@@ -19,6 +19,73 @@ export function getAsyncIteratorNextTask<A>(
 export const RAMP_START = 256;
 
 /**
+ * A parallel fold gives the event loop a turn once this many of its pulls
+ * have finished without one. Pulls that answer in microtasks would otherwise
+ * keep starting new ones, and a pull waiting on a timer or I/O would never
+ * finish: a fold that stops early could hang on an endless source.
+ *
+ * A turn costs about 20 to 40 µs in Node, the drain and refill of the pulls
+ * in flight included. Every 16,384 pulls that adds about 2 to 7% to a
+ * parallel fold over a source that answers in microtasks; at 90 to 350 ns a
+ * pull, the event loop waits 1.5 to 6 ms at most (MM-1285).
+ */
+export const YIELD_EVERY = 16_384;
+
+/** @internal */
+export interface Timers {
+  setImmediate?: (callback: () => void) => unknown;
+  MessageChannel?: new () => {
+    port1: {
+      onmessage: (() => void) | null;
+      close: () => void;
+    };
+    port2: { postMessage: (message: undefined) => void };
+  };
+  setTimeout?: (callback: () => void, ms: number) => unknown;
+}
+
+/**
+ * Schedules a callback in a later macrotask, with the first of these the
+ * runtime has: `setImmediate` (Node, Bun); a `MessageChannel` message, which
+ * browsers don't delay as they do nested timers; or `setTimeout`.
+ *
+ * @internal
+ */
+export function macrotaskOf(timers: Timers): (callback: () => void) => void {
+  const { setImmediate, MessageChannel, setTimeout } = timers;
+
+  if (typeof setImmediate === "function") {
+    return (callback) => {
+      setImmediate(callback);
+    };
+  }
+
+  if (typeof MessageChannel === "function") {
+    return (callback) => {
+      // a channel per turn, closed once used, so none keeps the process alive
+      const { port1, port2 } = new MessageChannel();
+      port1.onmessage = () => {
+        port1.close();
+        callback();
+      };
+      port2.postMessage(undefined);
+    };
+  }
+
+  if (typeof setTimeout === "function") {
+    return (callback) => {
+      setTimeout(callback, 0);
+    };
+  }
+
+  throw new Error(
+    "no macrotask scheduler: setImmediate, MessageChannel or setTimeout",
+  );
+}
+
+const macrotask = /*#__PURE__*/ macrotaskOf(globalThis as unknown as Timers);
+
+/**
  * Throws a `RangeError` unless `limit` is a positive integer.
  * `Infinity` is rejected too: the end of a pulled source is only known
  * once a pull returns, so an unbounded limit would keep starting pulls.
@@ -62,12 +129,38 @@ export function reduceUntilWithIndexLimitedLazy<A, B>(
       let index = 0;
       let isDone = false;
 
+      // pulls finished since the event loop last had a turn, and the turn
+      // every continuation waits for once there have been YIELD_EVERY
+      let finished = 0;
+      let turn: Promise<void> | undefined;
+
       const next = getAsyncIteratorNextTask(iterable);
+
+      function nextTurn(): Promise<void> {
+        if (turn !== undefined) {
+          return turn;
+        }
+        // one pull at a time can't starve itself: a pull that waits lets the
+        // event loop run
+        if (limit === 1 || ++finished < YIELD_EVERY) {
+          return Promise.resolve();
+        }
+
+        finished = 0;
+        turn = new Promise((resolve) => {
+          macrotask(() => {
+            turn = undefined;
+            resolve();
+          });
+        });
+        return turn;
+      }
 
       function run() {
         if (
           isDone || // we done
-          running >= limit // the tasks queue is saturated
+          running >= limit || // the tasks queue is saturated
+          turn !== undefined // the event loop's turn comes first
         ) {
           return;
         }
@@ -102,12 +195,14 @@ export function reduceUntilWithIndexLimitedLazy<A, B>(
         // Start the next pulls in a later job, not inside this pull's
         // settlement, so an iterator that answers immediately can't make the
         // pulls recurse. A promise job works in every runtime; this used to be
-        // Node's process.nextTick (MM-1104).
-        void Promise.resolve().then(() => {
+        // Node's process.nextTick (MM-1104). Every YIELD_EVERY pulls, the job
+        // waits for a macrotask instead, so pulls waiting on one can finish.
+        void nextTurn().then(() => {
           // one to replace this pull, and one more while below the limit
           run();
           run();
-          if (running === 0) {
+          // while a turn is due, the continuation waiting for it resolves
+          if (running === 0 && turn === undefined) {
             resolve(out);
           }
         });
