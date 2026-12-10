@@ -1,7 +1,8 @@
 /**
- * The Iterable module provides tools for working with Typescript's Iterable<T> type in a functional way.
+ * Lazy combinators over `Iterable`, and the folds that read them.
  *
- * In functional jargon, this module provides a monadic interface over Typescript's Iterable<T>.
+ * In functional jargon, this module provides a monadic interface over
+ * TypeScript's `Iterable<A>`.
  *
  * This module does not implement functions that would degrade the performance of an Iterable. Any Iterable can easily be converted to an Array.
  *

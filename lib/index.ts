@@ -1,4 +1,11 @@
 /**
+ * The package root, with every module as a namespace.
+ *
+ * `import { AsyncIterable as AI } from "fp-ts-iterators"` works with any
+ * `moduleResolution`. The subpath imports, such as
+ * `fp-ts-iterators/AsyncIterable`, load one module and need `node16`,
+ * `nodenext` or `bundler`.
+ *
  * @since 1.0.0
  */
 

@@ -1,4 +1,7 @@
 /**
+ * Iterables of `Option` values: the sync `AsyncIterableOption`, with folds
+ * that stop at a `None`.
+ *
  * ```ts
  * export interface IterableOption<A> extends Iterable<Option<A>> {}
  * ```

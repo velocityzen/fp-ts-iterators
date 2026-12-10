@@ -1,4 +1,6 @@
 /**
+ * Streams of `Option` values, and folds that stop at a `None`.
+ *
  * ```ts
  * export interface AsyncIterableOption<A> extends AsyncIterable<Option<A>> {}
  * ```

@@ -1,4 +1,7 @@
 /**
+ * Iterables of `Either` values: the sync `AsyncIterableEither`, with folds
+ * that stop at a `Left`.
+ *
  * ```ts
  * export interface IterableEither<E, A> extends Iterable<Either<E, A>> {}
  * ```

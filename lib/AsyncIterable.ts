@@ -1,7 +1,8 @@
 /**
- * The AsyncIterable module provides tools for working with AsyncIterable<T> type in a functional way.
+ * Async streams that can be pulled in parallel, and the folds that run them.
  *
- * In functional jargon, this module provides a monadic interface over AsyncIterable<T>.
+ * In functional jargon, this module provides a monadic interface over
+ * `AsyncIterable<A>`.
  *
  * @since 1.0.0
  */

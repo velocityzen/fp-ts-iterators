@@ -1,4 +1,7 @@
 /**
+ * Streams of `Either` values: elements that can fail, and folds that stop at
+ * a `Left`.
+ *
  * ```ts
  * export interface AsyncIterableEither<E, A> extends AsyncIterable<Either<E, A>> {}
  * ```
