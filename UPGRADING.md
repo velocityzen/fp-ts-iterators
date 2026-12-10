@@ -410,6 +410,15 @@ The old names still work in 1.x as aliases. They will be removed in 2.0.0.
   reading no further. `tryCatch` turns a throw from the source into a last
   `Left`, and `AsyncIterableEither.fromIterableEither` reads one as an async
   stream. The `Iterable` stream utilities work on it as they are.
+- `IterableOption`, the synchronous `AsyncIterableOption`, with the same
+  constructors, combinators, filters, partitions and instances (`Alt` and
+  `Zero`, and no `Alternative`, for the same reason), and an `IO` where the
+  async module takes a `Task`. Its folds, `toArray`, `reduce`,
+  `reduceWithIndex`, `foldMap` and `foldMapWithIndex`, take the values before
+  the first `None` and read no further. `tryCatch` turns a throw from the
+  source into a last `None`. `IterableOption.fromIterableEither`,
+  `IterableEither.fromIterableOption` and
+  `AsyncIterableOption.fromIterableOption` convert between them.
 - The [API reference](https://velocityzen.github.io/fp-ts-iterators/) is now a
   searchable site with light and dark themes.
 

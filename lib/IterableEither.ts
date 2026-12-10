@@ -62,6 +62,7 @@ import { Refinement } from "fp-ts/lib/Refinement.js";
 import { Separated } from "fp-ts/lib/Separated.js";
 import { LazyArg, flow, identity, pipe } from "fp-ts/lib/function.js";
 import * as I from "./Iterable.js";
+import type { IterableOption } from "./IterableOption.js";
 import { asUnit as asUnit_, as as as_, dual, tap as tap_ } from "./internal.js";
 import {
   flatMap as flatMap_,
@@ -200,6 +201,17 @@ export const fromIOEither: <E, A>(fa: IOEither<E, A>) => IterableEither<E, A> =
 export const fromIOEitherK = <E, A extends ReadonlyArray<unknown>, B>(
   f: (...a: A) => IOEither<E, B>,
 ): ((...a: A) => IterableEither<E, B>) => flow(f, fromIOEither);
+
+/**
+ * Each `Some` becomes a `Right`, and each `None` a `Left` of `onNone`.
+ *
+ * @category conversions
+ * @since 1.0.0
+ */
+export const fromIterableOption: <E>(
+  onNone: LazyArg<E>,
+) => <A>(fa: IterableOption<A>) => IterableEither<E, A> = (onNone) =>
+  I.map(E.fromOption(onNone));
 
 /**
  * @category pattern matching

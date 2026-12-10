@@ -39,6 +39,7 @@ Module paths such as `fp-ts-iterators/AsyncIterableEither` need TypeScript's
 | ---------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------- |
 | [`Iterable`](https://velocityzen.github.io/fp-ts-iterators/modules/Iterable.ts.html)                       | Lazy combinators over `Iterable`.                                                              |
 | [`IterableEither`](https://velocityzen.github.io/fp-ts-iterators/modules/IterableEither.ts.html)           | Iterables of `Either<E, A>`: the sync `AsyncIterableEither`, with folds that stop at a `Left`. |
+| [`IterableOption`](https://velocityzen.github.io/fp-ts-iterators/modules/IterableOption.ts.html)           | Iterables of `Option<A>`: the sync `AsyncIterableOption`, with folds that stop at a `None`.    |
 | [`AsyncIterable`](https://velocityzen.github.io/fp-ts-iterators/modules/AsyncIterable.ts.html)             | Async streams that can be pulled in parallel, and the folds that run them.                     |
 | [`AsyncIterableEither`](https://velocityzen.github.io/fp-ts-iterators/modules/AsyncIterableEither.ts.html) | Streams of `Either<E, A>`: elements that can fail, and folds that stop at a `Left`.            |
 | [`AsyncIterableOption`](https://velocityzen.github.io/fp-ts-iterators/modules/AsyncIterableOption.ts.html) | Streams of `Option<A>`, and folds that stop at a `None`.                                       |

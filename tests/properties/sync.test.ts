@@ -9,8 +9,10 @@ import { pipe } from "fp-ts/function";
 import { describe, expect, test } from "vitest";
 import * as AI from "../../lib/AsyncIterable";
 import * as AIE from "../../lib/AsyncIterableEither";
+import * as AIO from "../../lib/AsyncIterableOption";
 import * as I from "../../lib/Iterable";
 import * as IE from "../../lib/IterableEither";
+import * as IO from "../../lib/IterableOption";
 import {
   drawExpansion,
   drawFunction,
@@ -57,16 +59,67 @@ function syncSourceOf<A>(kind: SyncKind, items: ReadonlyArray<A>): Iterable<A> {
   }
 }
 
-interface Op {
-  readonly sync: (fa: IE.IterableEither<string, number>) => Iterable<Ei>;
-  readonly async: (
-    fa: AIE.AsyncIterableEither<string, number>,
-  ) => AsyncIterable<Ei>;
+// one combinator, through the sync module and through its async twin
+interface Twin<X> {
+  readonly sync: (fa: Iterable<X>) => Iterable<X>;
+  readonly async: (fa: AsyncIterable<X>) => AsyncIterable<X>;
+}
+
+type Table<X> = Record<string, (tc: hegel.TestCase, label: string) => Twin<X>>;
+
+// every combinator runs in every test case, so each is reached as often as
+// the chain below reaches all of them together
+async function agreeAlone<X>(
+  tc: hegel.TestCase,
+  items: ReadonlyArray<X>,
+  table: Table<X>,
+): Promise<void> {
+  const kind = tc.draw(gs.sampledFrom(syncKinds), "sync source");
+
+  for (const name of Object.keys(table)) {
+    const op = table[name](tc, name);
+    const expected = await withDeadline(
+      AI.toArraySeq<X>()(op.async(AI.fromIterable(items)))(),
+    );
+
+    expect(Array.from(op.sync(syncSourceOf(kind, items))), name).toStrictEqual(
+      expected,
+    );
+  }
+}
+
+async function agreeChain<X>(
+  tc: hegel.TestCase,
+  items: ReadonlyArray<X>,
+  table: Table<X>,
+): Promise<void> {
+  const kind = tc.draw(gs.sampledFrom(syncKinds), "sync source");
+  const count = tc.draw(gs.integers({ minValue: 1, maxValue: 4 }), "ops");
+  const chain = Array.from({ length: count }, (_, k) => {
+    const name = tc.draw(gs.sampledFrom(Object.keys(table)), `op ${String(k)}`);
+    return table[name](tc, `op ${String(k)}`);
+  });
+
+  const sync = chain.reduce<Iterable<X>>(
+    (fa, op) => op.sync(fa),
+    syncSourceOf(kind, items),
+  );
+  const async = chain.reduce<AsyncIterable<X>>(
+    (fa, op) => op.async(fa),
+    AI.fromIterable(items),
+  );
+  const expected = await withDeadline(AI.toArraySeq<X>()(async)());
+
+  expect(Array.from(sync)).toStrictEqual(expected);
+  if (kind !== "single-use generator") {
+    // a pipeline over a restartable source reads it again
+    expect(Array.from(sync)).toStrictEqual(expected);
+  }
 }
 
 // each operation draws what it needs; inner iterables are arrays on the sync
 // side and AI.fromIterable of the same array on the async side
-const operations: Record<string, (tc: hegel.TestCase, label: string) => Op> = {
+const operations: Table<Ei> = {
   map: (tc, label) => {
     const f = drawFunction(tc, `${label} f`);
     return { sync: IE.map(f), async: AIE.map(f) };
@@ -293,8 +346,6 @@ function drawInner(
   return (n) => g(n).map(toEither(q));
 }
 
-const names = Object.keys(operations);
-
 const drawItems = (tc: hegel.TestCase, label = "xs") => {
   const xs = tc.draw(values, label);
   const lefts = tc.draw(
@@ -307,52 +358,11 @@ const drawItems = (tc: hegel.TestCase, label = "xs") => {
 };
 
 describe("IterableEither agrees with AsyncIterableEither (MM-1193)", () => {
-  // every combinator runs in every test case, so each is reached as often as
-  // the chain below reaches all of them together
   test("every combinator alone gives the same elements, Lefts included", () =>
-    hegel.testAsync(async (tc) => {
-      const items = drawItems(tc);
-      const kind = tc.draw(gs.sampledFrom(syncKinds), "sync source");
-
-      for (const name of names) {
-        const op = operations[name](tc, name);
-        const expected = await withDeadline(
-          AI.toArraySeq<Ei>()(op.async(AI.fromIterable(items)))(),
-        );
-
-        expect(
-          Array.from(op.sync(syncSourceOf(kind, items))),
-          name,
-        ).toStrictEqual(expected);
-      }
-    }));
+    hegel.testAsync((tc) => agreeAlone(tc, drawItems(tc), operations)));
 
   test("a drawn chain of combinators gives the same elements, Lefts included", () =>
-    hegel.testAsync(async (tc) => {
-      const items = drawItems(tc);
-      const kind = tc.draw(gs.sampledFrom(syncKinds), "sync source");
-      const count = tc.draw(gs.integers({ minValue: 1, maxValue: 4 }), "ops");
-      const chain = Array.from({ length: count }, (_, k) => {
-        const name = tc.draw(gs.sampledFrom(names), `op ${String(k)}`);
-        return operations[name](tc, `op ${String(k)}`);
-      });
-
-      const sync = chain.reduce<Iterable<Ei>>(
-        (fa, op) => op.sync(fa),
-        syncSourceOf(kind, items),
-      );
-      const async = chain.reduce<AsyncIterable<Ei>>(
-        (fa, op) => op.async(fa),
-        AI.fromIterable(items),
-      );
-      const expected = await withDeadline(AI.toArraySeq<Ei>()(async)());
-
-      expect(Array.from(sync)).toStrictEqual(expected);
-      if (kind !== "single-use generator") {
-        // a pipeline over a restartable source reads it again
-        expect(Array.from(sync)).toStrictEqual(expected);
-      }
-    }));
+    hegel.testAsync((tc) => agreeChain(tc, drawItems(tc), operations)));
 
   test("the folds give every Right in order, or the first Left, as the async folds do", () =>
     hegel.testAsync(async (tc) => {
@@ -615,6 +625,422 @@ describe("IterableEither laws (MM-1193)", () => {
       expect(list(IE.compact(pipe(xs, IE.map(O.some))))).toStrictEqual(xs);
       expect(list(pipe(xs, IE.filter(p)))).toStrictEqual(
         list(pipe(xs, IE.filterMap(O.fromPredicate(p)))),
+      );
+    });
+  });
+});
+
+// MM-1194: IterableOption is the sync twin of AsyncIterableOption, checked
+// the same way, with Nones where the Either streams have Lefts.
+
+type Oi = O.Option<number>;
+
+const toOption =
+  (q: (n: number) => boolean) =>
+  (x: number): Oi =>
+    q(x) ? O.none : O.some(x);
+
+function drawInnerOption(
+  tc: hegel.TestCase,
+  label: string,
+): (n: number) => Array<Oi> {
+  const g = drawExpansion(tc, `${label} g`);
+  const q = drawPredicate(tc, `${label} inner nones`);
+  return (n) => g(n).map(toOption(q));
+}
+
+const drawOptions = (tc: hegel.TestCase, label = "xs") => {
+  const xs = tc.draw(values, label);
+  const nones = tc.draw(
+    gs.arrays(gs.booleans(), { minSize: xs.length, maxSize: xs.length }),
+    `${label} nones`,
+  );
+  return xs.map((n, i): Oi => (nones[i] ? O.none : O.some(n)));
+};
+
+const optionOperations: Table<Oi> = {
+  map: (tc, label) => {
+    const f = drawFunction(tc, `${label} f`);
+    return { sync: IO.map(f), async: AIO.map(f) };
+  },
+  mapWithIndex: (tc, label) => {
+    const f = drawFunction(tc, `${label} f`);
+    const g = (i: number, n: number) => f(n) + i;
+    return { sync: IO.mapWithIndex(g), async: AIO.mapWithIndex(g) };
+  },
+  flatMap: (tc, label) => {
+    const inner = drawInnerOption(tc, label);
+    return {
+      sync: IO.flatMap(inner),
+      async: AIO.flatMap((n: number) => AI.fromIterable(inner(n))),
+    };
+  },
+  flatMapWithIndex: (tc, label) => {
+    const inner = drawInnerOption(tc, label);
+    return {
+      sync: IO.flatMapWithIndex((i, n: number) => inner(n + i)),
+      async: AIO.flatMapWithIndex((i, n: number) =>
+        AI.fromIterable(inner(n + i)),
+      ),
+    };
+  },
+  flatMapIterable: (tc, label) => {
+    const g = drawExpansion(tc, `${label} g`);
+    return { sync: IO.flatMapIterable(g), async: AIO.flatMapIterable(g) };
+  },
+  flatMapEither: (tc, label) => {
+    const f = drawFunction(tc, `${label} f`);
+    const q = drawPredicate(tc, `${label} q`);
+    const g = (n: number) => (q(n) ? E.left(n) : E.right(f(n)));
+    return { sync: IO.flatMapEither(g), async: AIO.flatMapEither(g) };
+  },
+  flatMapOption: (tc, label) => {
+    const q = drawPredicate(tc, `${label} q`);
+    const g = (n: number) => (q(n) ? O.none : O.some(n));
+    return { sync: IO.flatMapOption(g), async: AIO.flatMapOption(g) };
+  },
+  flatMapNullable: (tc, label) => {
+    const q = drawPredicate(tc, `${label} q`);
+    const g = (n: number) => (q(n) ? undefined : n);
+    return { sync: IO.flatMapNullable(g), async: AIO.flatMapNullable(g) };
+  },
+  "flatMapIO against flatMapTask": (tc, label) => {
+    const f = drawFunction(tc, `${label} f`);
+    return {
+      sync: IO.flatMapIO((n: number) => () => f(n)),
+      async: AIO.flatMapTask((n: number) => T.of(f(n))),
+    };
+  },
+  filter: (tc, label) => {
+    const p = drawPredicate(tc, `${label} p`);
+    return { sync: IO.filter(p), async: AIO.filter(p) };
+  },
+  filterWithIndex: (tc, label) => {
+    const p = drawPredicate(tc, `${label} p`);
+    const g = (i: number, n: number) => p(n + i);
+    return { sync: IO.filterWithIndex(g), async: AIO.filterWithIndex(g) };
+  },
+  filterMap: (tc, label) => {
+    const f = drawFunction(tc, `${label} f`);
+    const q = drawPredicate(tc, `${label} q`);
+    const g = (n: number) => (q(n) ? O.none : O.some(f(n)));
+    return { sync: IO.filterMap(g), async: AIO.filterMap(g) };
+  },
+  filterMapWithIndex: (tc, label) => {
+    const q = drawPredicate(tc, `${label} q`);
+    const g = (i: number, n: number) => (q(n + i) ? O.none : O.some(n - i));
+    return {
+      sync: IO.filterMapWithIndex(g),
+      async: AIO.filterMapWithIndex(g),
+    };
+  },
+  alt: (tc, label) => {
+    const ys = tc
+      .draw(values, `${label} ys`)
+      .map(toOption(drawPredicate(tc, `${label} q`)));
+    return {
+      sync: IO.alt(() => ys),
+      async: AIO.alt(() => AI.fromIterable(ys)),
+    };
+  },
+  tap: (tc, label) => {
+    const inner = drawInnerOption(tc, label);
+    return {
+      sync: IO.tap(inner),
+      async: AIO.tap((n: number) => AI.fromIterable(inner(n))),
+    };
+  },
+  tapEither: (tc, label) => {
+    const q = drawPredicate(tc, `${label} q`);
+    const g = (n: number) => (q(n) ? E.left(n) : E.right(null));
+    return { sync: IO.tapEither(g), async: AIO.tapEither(g) };
+  },
+  tapIO: () => ({
+    sync: IO.tapIO(() => () => undefined),
+    async: AIO.tapIO(() => () => undefined),
+  }),
+  "partition, left half": (tc, label) => {
+    const p = drawPredicate(tc, `${label} p`);
+    return {
+      sync: (fa) => pipe(fa, IO.partition(p)).left,
+      async: (fa) => pipe(fa, AIO.partition(p)).left,
+    };
+  },
+  "partition, right half": (tc, label) => {
+    const p = drawPredicate(tc, `${label} p`);
+    return {
+      sync: (fa) => pipe(fa, IO.partition(p)).right,
+      async: (fa) => pipe(fa, AIO.partition(p)).right,
+    };
+  },
+  "partitionMapWithIndex, left half": (tc, label) => {
+    const f = drawFunction(tc, `${label} f`);
+    const q = drawPredicate(tc, `${label} q`);
+    const g = (i: number, n: number) => (q(n + i) ? E.left(f(n)) : E.right(n));
+    return {
+      sync: (fa) => pipe(fa, IO.partitionMapWithIndex(g)).left,
+      async: (fa) => pipe(fa, AIO.partitionMapWithIndex(g)).left,
+    };
+  },
+  "the stream utilities": (tc, label) => {
+    const n = tc.draw(gs.integers({ minValue: -1, maxValue: 6 }), `${label} n`);
+    const utility = tc.draw(
+      gs.sampledFrom(["takeLeft", "dropLeft", "takeLeftWhile"] as const),
+      `${label} utility`,
+    );
+    switch (utility) {
+      case "takeLeft":
+        return { sync: I.takeLeft(n), async: AI.takeLeft(n) };
+      case "dropLeft":
+        return { sync: I.dropLeft(n), async: AI.dropLeft(n) };
+      case "takeLeftWhile":
+        return {
+          sync: I.takeLeftWhile(O.isSome),
+          async: AI.takeLeftWhile(O.isSome),
+        };
+    }
+  },
+};
+
+describe("IterableOption agrees with AsyncIterableOption (MM-1194)", () => {
+  test("every combinator alone gives the same elements, Nones included", () =>
+    hegel.testAsync((tc) => agreeAlone(tc, drawOptions(tc), optionOperations)));
+
+  test("a drawn chain of combinators gives the same elements, Nones included", () =>
+    hegel.testAsync((tc) => agreeChain(tc, drawOptions(tc), optionOperations)));
+
+  test("the folds take the values before the first None, as the async folds do", () =>
+    hegel.testAsync(async (tc) => {
+      const items = drawOptions(tc);
+      const kind = tc.draw(gs.sampledFrom(syncKinds), "sync source");
+      const f = drawFunction(tc);
+      const end = items.findIndex(O.isNone);
+      const before = items
+        .slice(0, end === -1 ? items.length : end)
+        .flatMap((x) => (O.isSome(x) ? [x.value] : []));
+      const source = () => syncSourceOf(kind, items);
+
+      expect(IO.toArray(source())).toStrictEqual(before);
+      expect(
+        pipe(
+          source(),
+          IO.foldMap(InOrder)((n: number) => [f(n)]),
+        ),
+      ).toStrictEqual(before.map(f));
+      expect(
+        pipe(
+          source(),
+          IO.reduceWithIndex([] as Array<number>, (i, b, n: number) => [
+            ...b,
+            i,
+            n,
+          ]),
+        ),
+      ).toStrictEqual(
+        await withDeadline(
+          pipe(
+            AI.fromIterable(items),
+            AIO.reduceWithIndexSeq([] as Array<number>, (i, b, n: number) => [
+              ...b,
+              i,
+              n,
+            ]),
+          )(),
+        ),
+      );
+      expect(
+        pipe(
+          source(),
+          IO.foldMapWithIndex(InOrder)((i, n: number) => [f(n) + i]),
+        ),
+      ).toStrictEqual(
+        await withDeadline(
+          pipe(
+            AI.fromIterable(items),
+            AIO.foldMapWithIndexSeq(InOrder)((i, n: number) => [f(n) + i]),
+          )(),
+        ),
+      );
+    }));
+
+  test("the folds read no further than the first None, and close the source", () => {
+    hegel.test((tc) => {
+      const items = drawOptions(tc);
+      const state = { reads: 0, closed: false };
+      const source: Iterable<Oi> = {
+        *[Symbol.iterator]() {
+          try {
+            for (const item of items) {
+              state.reads++;
+              yield item;
+            }
+          } finally {
+            state.closed = true;
+          }
+        },
+      };
+      const firstNone = items.findIndex(O.isNone);
+
+      IO.toArray(source);
+
+      expect(state.reads).toBe(firstNone === -1 ? items.length : firstNone + 1);
+      expect(state.closed).toBe(true);
+    });
+  });
+
+  test("tryCatch gives the elements before a throw as Somes, then one None", () => {
+    hegel.test((tc) => {
+      const xs = tc.draw(values, "xs");
+      const throwsAt = tc.draw(
+        gs.integers({ minValue: 0, maxValue: xs.length }),
+        "throws after",
+      );
+      function* generate() {
+        yield* xs.slice(0, throwsAt);
+        throw new Error("boom");
+      }
+
+      expect(Array.from(IO.tryCatch(generate()))).toStrictEqual([
+        ...xs.slice(0, throwsAt).map(O.some),
+        O.none,
+      ]);
+    });
+  });
+});
+
+describe("IterableOption laws (MM-1194)", () => {
+  const list = <A>(fa: Iterable<A>) => Array.from(fa);
+
+  test("Functor, Monad and Apply", () => {
+    hegel.test((tc) => {
+      const xs = drawOptions(tc);
+      const a = tc.draw(gs.integers({ minValue: -5, maxValue: 5 }), "a");
+      const f = drawFunction(tc, "f");
+      const g = drawFunction(tc, "g");
+      const h = drawInnerOption(tc, "h");
+      const k = drawInnerOption(tc, "k");
+
+      expect(
+        list(
+          pipe(
+            xs,
+            IO.map((n: number) => n),
+          ),
+        ),
+      ).toStrictEqual(xs);
+      expect(
+        list(
+          pipe(
+            xs,
+            IO.map((n: number) => g(f(n))),
+          ),
+        ),
+      ).toStrictEqual(list(pipe(xs, IO.map(f), IO.map(g))));
+      expect(list(pipe(IO.of(a), IO.flatMap(h)))).toStrictEqual(h(a));
+      expect(list(pipe(xs, IO.flatMap(IO.of)))).toStrictEqual(xs);
+      expect(list(pipe(xs, IO.flatMap(h), IO.flatMap(k)))).toStrictEqual(
+        list(
+          pipe(
+            xs,
+            IO.flatMap((n: number) => pipe(h(n), IO.flatMap(k))),
+          ),
+        ),
+      );
+
+      const fs = [O.some(f), O.some(g)];
+      expect(list(pipe(fs, IO.ap(xs)))).toStrictEqual(
+        list(
+          pipe(
+            fs,
+            IO.flatMap((fn: (n: number) => number) => pipe(xs, IO.map(fn))),
+          ),
+        ),
+      );
+    });
+  });
+
+  test("Alt associativity and distributivity, with zero as the identity of alt", () => {
+    hegel.test((tc) => {
+      const xs = drawOptions(tc, "xs");
+      const ys = drawOptions(tc, "ys");
+      const zs = drawOptions(tc, "zs");
+      const f = drawFunction(tc, "f");
+
+      expect(
+        list(
+          pipe(
+            xs,
+            IO.alt(() => ys),
+            IO.alt(() => zs),
+          ),
+        ),
+      ).toStrictEqual(
+        list(
+          pipe(
+            xs,
+            IO.alt(() =>
+              pipe(
+                ys,
+                IO.alt(() => zs),
+              ),
+            ),
+          ),
+        ),
+      );
+      expect(
+        list(
+          pipe(
+            xs,
+            IO.alt(() => ys),
+            IO.map(f),
+          ),
+        ),
+      ).toStrictEqual(
+        list(
+          pipe(
+            xs,
+            IO.map(f),
+            IO.alt(() => pipe(ys, IO.map(f))),
+          ),
+        ),
+      );
+      expect(
+        list(
+          pipe(
+            IO.zero<number>(),
+            IO.alt(() => xs),
+          ),
+        ),
+      ).toStrictEqual(xs);
+      expect(
+        list(
+          pipe(
+            xs,
+            IO.alt(() => IO.zero<number>()),
+          ),
+        ),
+      ).toStrictEqual(xs);
+    });
+  });
+
+  test("Filterable: partition equals the two filters, and compact undoes map(some)", () => {
+    hegel.test((tc) => {
+      const xs = drawOptions(tc);
+      const p = drawPredicate(tc);
+      const { left, right } = pipe(xs, IO.partition(p));
+
+      expect(list(right)).toStrictEqual(list(pipe(xs, IO.filter(p))));
+      expect(list(left)).toStrictEqual(
+        list(
+          pipe(
+            xs,
+            IO.filter((n: number) => !p(n)),
+          ),
+        ),
+      );
+      expect(list(IO.compact(pipe(xs, IO.map(O.some))))).toStrictEqual(xs);
+      expect(list(pipe(xs, IO.filter(p)))).toStrictEqual(
+        list(pipe(xs, IO.filterMap(O.fromPredicate(p)))),
       );
     });
   });

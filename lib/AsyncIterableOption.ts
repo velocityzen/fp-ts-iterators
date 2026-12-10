@@ -59,6 +59,7 @@ import * as TO from "fp-ts/lib/TaskOption.js";
 import { LazyArg, flow, identity, pipe } from "fp-ts/lib/function.js";
 import * as AI from "./AsyncIterable.js";
 import { AsyncIterableEither } from "./AsyncIterableEither.js";
+import type { IterableOption } from "./IterableOption.js";
 import { collect, reduceUntil } from "./internalReduce.js";
 import { Route, splitAsync } from "./internalSplit.js";
 import * as I from "./Iterable.js";
@@ -179,6 +180,17 @@ export const FromEither: FromEither1<URI> = {
  * @since 1.0.0
  */
 export const fromOption: <A>(fa: Option<A>) => AsyncIterableOption<A> = AI.of;
+
+/**
+ * Reads an `IterableOption` as an `AsyncIterableOption`, element for
+ * element, `None`s included.
+ *
+ * @category conversions
+ * @since 1.0.0
+ */
+export const fromIterableOption: <A>(
+  fa: IterableOption<A>,
+) => AsyncIterableOption<A> = AI.fromIterable;
 
 /**
  * @category lifting

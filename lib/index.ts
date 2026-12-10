@@ -17,6 +17,11 @@ export * as IterableEither from "./IterableEither.js";
 /**
  * @since 1.0.0
  */
+export * as IterableOption from "./IterableOption.js";
+
+/**
+ * @since 1.0.0
+ */
 export * as AsyncIterable from "./AsyncIterable.js";
 
 /**
