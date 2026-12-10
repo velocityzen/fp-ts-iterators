@@ -2098,17 +2098,6 @@ export function toIterablePar<A>(limit: number, options?: OrderOptions) {
 }
 
 /**
- * Same as [`toIterablePar`](#toiterablepar).
- *
- * @deprecated Use [`toIterablePar`](#toiterablepar). Kept as an alias, to be removed in 2.0.0.
- * @category folding
- * @since 1.0.0
- */
-export function toIterableLimited<A>(limit: number, options?: OrderOptions) {
-  return toIterablePar<A>(limit, options);
-}
-
-/**
  * @category folding
  * @since 1.0.0
  */
@@ -2136,17 +2125,6 @@ export function toArrayPar<A>(limit: number, options?: OrderOptions) {
     collect<A>(limit, constTrue, options?.keepOrder),
     T.map(({ values }) => values),
   );
-}
-
-/**
- * Same as [`toArrayPar`](#toarraypar).
- *
- * @deprecated Use [`toArrayPar`](#toarraypar). Kept as an alias, to be removed in 2.0.0.
- * @category folding
- * @since 1.0.0
- */
-export function toArrayLimited<A>(limit: number, options?: OrderOptions) {
-  return toArrayPar<A>(limit, options);
 }
 
 /**

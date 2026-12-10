@@ -10,7 +10,7 @@ function takes them as they are.
 
 **Upgrading from 0.6?** 1.0.0 changes how async iterables meet `for await`,
 how parallel folds order their results and how indices are counted, and it
-removes the `Generator` and `AsyncGenerator` modules. The
+removes the `Generator` and `AsyncGenerator` modules and a few old names. The
 [upgrade guide](https://github.com/velocityzen/fp-ts-iterators/blob/main/UPGRADING.md)
 lists every change and what to do about it.
 

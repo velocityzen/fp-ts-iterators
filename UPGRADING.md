@@ -1,8 +1,9 @@
 # Upgrading from 0.6 to 1.0
 
-1.0.0 removes the `Generator` and `AsyncGenerator` modules and keeps every
-other export of 0.6.5, so most code compiles and runs as it is. What changed
-is behaviour:
+1.0.0 removes the `Generator` and `AsyncGenerator` modules and a few old
+names, each with a one-line replacement, and keeps every other export of
+0.6.5. The compiler flags every removed name, and most code compiles and runs
+as it is. What changed is behaviour:
 
 - how library iterables meet `for await` and standard async iterables;
 - the order of `ap` and of `flatMap` under parallel folds;
@@ -43,7 +44,8 @@ const delay = (ms: number) => () =>
 8. A `*Par` fold's `limit` must be a positive integer.
 9. `AsyncIterableOption.filter`, `filterMap` and `compact` drop values instead
    of turning them into `None`.
-10. Replace the deprecated names before 2.0.0.
+10. Replace `toArrayLimited`, `toIterableLimited` and the reducer functions
+    at the package root (see [Removed names](#removed-names)).
 
 ## Requirements
 
@@ -322,11 +324,11 @@ the old types can show new compile errors:
 - **`AsyncIterableEither.filterTaskEither`**, second overload: it returns
   `AsyncIterableEither<E, A>`. Before, it claimed `AsyncIterable<A>`.
 
-## Deprecations
+## Removed names
 
-The old names still work in 1.x as aliases. They will be removed in 2.0.0.
+These 0.6 names are gone. Each has a replacement that does the same thing:
 
-| Deprecated                                                                           | Use                                               |
+| 0.6                                                                                  | 1.0                                               |
 | ------------------------------------------------------------------------------------ | ------------------------------------------------- |
 | `toArrayLimited` in `AsyncIterable`, `AsyncIterableEither`, `AsyncIterableOption`    | `toArrayPar`, the same function                   |
 | `toIterableLimited` in `AsyncIterable`, `AsyncIterableEither`, `AsyncIterableOption` | `toIterablePar`, the same function                |

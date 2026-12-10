@@ -1852,20 +1852,6 @@ export function toIterablePar<E, A>(limit: number, options?: AI.OrderOptions) {
 }
 
 /**
- * Same as [`toIterablePar`](#toiterablepar).
- *
- * @deprecated Use [`toIterablePar`](#toiterablepar). Kept as an alias, to be removed in 2.0.0.
- * @category folding
- * @since 1.0.0
- */
-export function toIterableLimited<E, A>(
-  limit: number,
-  options?: AI.OrderOptions,
-) {
-  return toIterablePar<E, A>(limit, options);
-}
-
-/**
  * @category folding
  * @since 1.0.0
  */
@@ -1898,17 +1884,6 @@ export function toArrayPar<E, A>(
         : E.right(values.flatMap((a) => (E.isRight(a) ? [a.right] : []))),
     ),
   );
-}
-
-/**
- * Same as [`toArrayPar`](#toarraypar).
- *
- * @deprecated Use [`toArrayPar`](#toarraypar). Kept as an alias, to be removed in 2.0.0.
- * @category folding
- * @since 1.0.0
- */
-export function toArrayLimited<E, A>(limit: number, options?: AI.OrderOptions) {
-  return toArrayPar<E, A>(limit, options);
 }
 
 /**

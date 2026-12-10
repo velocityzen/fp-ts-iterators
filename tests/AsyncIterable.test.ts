@@ -1121,42 +1121,6 @@ describe("tap variants keep the source order (MM-1126)", () => {
   });
 });
 
-/* eslint-disable @typescript-eslint/no-deprecated -- testing the deprecated aliases */
-describe("the deprecated *Limited folds are aliases of *Par (MM-1107)", () => {
-  const source = () => AI.fromIterable([1, 2, 3]);
-  const either = () =>
-    AI.fromIterable([E.right(1), E.left("stop"), E.right(3)]);
-  const option = () => AI.fromIterable([O.some(1), O.some(2), O.none]);
-
-  test("AsyncIterable", async () => {
-    expect(await AI.toArrayLimited(2)(source())()).toStrictEqual(
-      await AI.toArrayPar(2)(source())(),
-    );
-    expect([...(await AI.toIterableLimited(2)(source())())]).toStrictEqual([
-      ...(await AI.toIterablePar(2)(source())()),
-    ]);
-  });
-
-  test("AsyncIterableEither", async () => {
-    expect(await AIE.toArrayLimited(2)(either())()).toStrictEqual(
-      await AIE.toArrayPar(2)(either())(),
-    );
-    expect(await AIE.toIterableLimited(2)(either())()).toStrictEqual(
-      await AIE.toIterablePar(2)(either())(),
-    );
-  });
-
-  test("AsyncIterableOption", async () => {
-    expect(await AIO.toArrayLimited(2)(option())()).toStrictEqual(
-      await AIO.toArrayPar(2)(option())(),
-    );
-    expect([...(await AIO.toIterableLimited(2)(option())())]).toStrictEqual([
-      ...(await AIO.toIterablePar(2)(option())()),
-    ]);
-  });
-});
-/* eslint-enable @typescript-eslint/no-deprecated */
-
 describe("AsyncIterable consistency additions", () => {
   test("fromOption gives the Some value, or nothing", async () => {
     expect(

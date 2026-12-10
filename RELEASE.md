@@ -3,7 +3,7 @@ fp-ts-iterators 1.0.0 makes pipelines safe to pull in parallel: folds,
 many, keep the source order when asked, and no longer hang or run out of
 memory. It adds the synchronous `IterableEither` and `IterableOption`, fills
 out the API to match fp-ts in every module, and drops the `Generator` and
-`AsyncGenerator` modules.
+`AsyncGenerator` modules and a few old names.
 
 **Upgrading from 0.6?** The
 [upgrade guide](https://github.com/velocityzen/fp-ts-iterators/blob/main/UPGRADING.md)
@@ -47,6 +47,10 @@ lists every change, how to spot affected code and what to write instead.
 - The `Generator` and `AsyncGenerator` modules. Each of their five conversion
   helpers has a one-line replacement in `Iterable` or `AsyncIterable`, listed
   in the upgrade guide.
+- `toArrayLimited` and `toIterableLimited`: use `toArrayPar` and
+  `toIterablePar`, the same functions.
+- `getAsyncIteratorNextTask` and `reduceUntilWithIndexLimited` at the package
+  root: use them from `AsyncIterableReduce`.
 
 ## Added
 
@@ -73,15 +77,6 @@ lists every change, how to spot affected code and what to write instead.
   `MonadTask` where their laws hold.
 - **The same indexed forms in every module**, and `uniqBy`, `flatMapIO`,
   `flatMapNullable` and the other functions listed in the upgrade guide.
-
-## Deprecated
-
-- `toArrayLimited` and `toIterableLimited`, now `toArrayPar` and
-  `toIterablePar`.
-- `getAsyncIteratorNextTask` and `reduceUntilWithIndexLimited` at the package
-  root, now in `AsyncIterableReduce`.
-
-The old names will be removed in 2.0.0.
 
 ## Fixed
 
