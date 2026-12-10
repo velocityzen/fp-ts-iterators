@@ -62,6 +62,7 @@ import { LazyArg, flow, identity, pipe } from "fp-ts/lib/function.js";
 import { MonadTask2 } from "fp-ts/lib/MonadTask.js";
 import * as AI from "./AsyncIterable.js";
 import { AsyncIterableOption } from "./AsyncIterableOption.js";
+import type { IterableEither } from "./IterableEither.js";
 import { collect, reduceUntil } from "./internalReduce.js";
 import * as I from "./Iterable.js";
 import { asUnit as asUnit_, as as as_, dual, tap as tap_ } from "./internal.js";
@@ -275,6 +276,17 @@ export const fromEither: <E, A>(fa: Either<E, A>) => AsyncIterableEither<E, A> =
   AI.of;
 
 /**
+ * Reads an `IterableEither` as an `AsyncIterableEither`, element for
+ * element, `Left`s included.
+ *
+ * @category conversions
+ * @since 1.0.0
+ */
+export const fromIterableEither: <E, A>(
+  fa: IterableEither<E, A>,
+) => AsyncIterableEither<E, A> = AI.fromIterable;
+
+/**
  * @category conversions
  * @since 1.0.0
  */
@@ -324,7 +336,8 @@ export const matchW: <E, B, A, C>(
 ) => (ma: AsyncIterableEither<E, A>) => AsyncIterable<B | C> = match as any;
 
 /**
- * The `E` suffix (short for **E**ffect) means that the handlers return an AsyncIterable.
+ * The `E` suffix (short for **E**ffect) means that the handlers return a
+ * `Task`, which runs for each element.
  *
  * @category pattern matching
  * @since 1.0.0

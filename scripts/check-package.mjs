@@ -10,6 +10,7 @@ const entries = [
   "fp-ts-iterators/AsyncIterableOption",
   "fp-ts-iterators/AsyncIterableReduce",
   "fp-ts-iterators/Iterable",
+  "fp-ts-iterators/IterableEither",
   "fp-ts-iterators/build/cjs/AsyncIterable",
 ];
 

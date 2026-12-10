@@ -1612,3 +1612,15 @@ describe("AsyncIterableEither partition, compact and separate", () => {
     ).toStrictEqual([E.right(1)]);
   });
 });
+
+describe("fromIterableEither (MM-1193)", () => {
+  test("reads an IterableEither element for element", async () => {
+    expect(
+      await pipe(
+        [E.right(1), E.left("e"), E.right(2)],
+        AIE.fromIterableEither,
+        AI.toArraySeq(),
+      )(),
+    ).toStrictEqual([E.right(1), E.left("e"), E.right(2)]);
+  });
+});

@@ -67,6 +67,16 @@
         "default": "./build/cjs/Iterable.js"
       }
     },
+    "./IterableEither": {
+      "import": {
+        "types": "./build/esm/IterableEither.d.ts",
+        "default": "./build/esm/IterableEither.js"
+      },
+      "require": {
+        "types": "./build/cjs/IterableEither.d.ts",
+        "default": "./build/cjs/IterableEither.js"
+      }
+    },
     "./build/*.js": "./build/*.js",
     "./build/*": "./build/*.js",
     "./package.json": "./package.json"

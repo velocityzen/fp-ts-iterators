@@ -402,6 +402,14 @@ The old names still work in 1.x as aliases. They will be removed in 2.0.0.
   `findFirstMapSeq`, `findFirstMapPar`, `someSeq`, `somePar`, `everySeq`,
   `everyPar` and `head` in `AsyncIterable`. `findFirstPar` gives the first
   match by position, as `findFirstSeq` does.
+- `IterableEither`, the synchronous `AsyncIterableEither`, with the same
+  constructors, combinators, error recovery, filters, partitions and
+  instances, and an `IO` where the async module takes a `Task` (`matchE`,
+  `orLeft`). Its folds, `toArray`, `reduce`, `reduceWithIndex`, `foldMap` and
+  `foldMapWithIndex`, return an `Either` and stop at the first `Left`,
+  reading no further. `tryCatch` turns a throw from the source into a last
+  `Left`, and `AsyncIterableEither.fromIterableEither` reads one as an async
+  stream. The `Iterable` stream utilities work on it as they are.
 - The [API reference](https://velocityzen.github.io/fp-ts-iterators/) is now a
   searchable site with light and dark themes.
 
