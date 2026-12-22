@@ -155,7 +155,6 @@
     "fp-ts": "^2.16.11",
     "fp-ts-docs": "^1.2.1",
     "jest-fp-ts-matchers": "^0.5.0",
-    "npm-run-all2": "^9.1.0",
     "prettier": "^3.10.2",
     "publint": "0.3.25",
     "release-it": "^21.2.0",
