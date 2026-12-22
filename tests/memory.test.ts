@@ -51,7 +51,8 @@ describe("Memory leaks and callstacks", () => {
     );
 
     return test();
-  });
+    // most of it goes into 750,000 fake ids, and CI with coverage is slow
+  }, 30_000);
 });
 
 describe("a long run of rejected elements keeps one read open per pull (MM-1150)", () => {
