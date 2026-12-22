@@ -144,3 +144,48 @@ describe("a long run of rejected elements keeps one read open per pull (MM-1150)
     expect(stats.maxOpen).toBeLessThanOrEqual(4);
   });
 });
+
+describe("alt keeps nothing for the pulls that are done", () => {
+  // `alt` used to link every pull to the one before with a promise. The chain
+  // settled one link at a time, slower than parallel pulls finish, so it grew
+  // by about 180 bytes per element until the event loop had a turn, and the
+  // second source waited for all of it to settle.
+  test.each([1, 2, 16, 256])(
+    "that() is read soon after the end of fa, at a limit of %i",
+    async (limit) => {
+      // fewer than a fold pulls between two turns of the event loop
+      const count = 10_000;
+      const clock = { steps: 0, isOn: true };
+      let endedAt = Infinity;
+      let readAt = Infinity;
+
+      async function run() {
+        while (clock.isOn) {
+          clock.steps++;
+          await Promise.resolve();
+        }
+      }
+      void run();
+
+      const values = await pipe(
+        AI.makeByWithIndex((i) => {
+          if (i < count) {
+            return O.some(i);
+          }
+          endedAt = Math.min(endedAt, clock.steps);
+          return O.none;
+        }),
+        AI.alt(() => {
+          readAt = clock.steps;
+          return AI.of(count);
+        }),
+        AI.toArrayPar(limit, { keepOrder: true }),
+      )();
+      clock.isOn = false;
+
+      expect(values).toHaveLength(count + 1);
+      expect(values[count]).toBe(count);
+      expect(readAt - endedAt).toBeLessThan(20);
+    },
+  );
+});

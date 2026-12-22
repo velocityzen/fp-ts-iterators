@@ -1314,6 +1314,102 @@ describe("AsyncIterable Alt and Alternative", () => {
     ).toStrictEqual([0, 1, 10, 11, 12]);
   });
 
+  test.each([
+    ["the oldest first", [1, 2, 3, 4, 5, 6]],
+    ["the oldest last", [6, 5, 4, 3, 2, 1]],
+    ["in no order", [4, 1, 6, 2, 5, 3]],
+  ])(
+    "alt gives each pull its own element of that(), when the pulls find the end of fa %s",
+    async (_, delays) => {
+      // every pull finishes on its own turn of the event loop
+      let cursor = 0;
+      const first = AI.makeByTask<number>(() => {
+        const i = cursor++;
+        return T.delay(delays[i] * 5)(T.of(i === 1 ? O.some(-1) : O.none));
+      });
+      const out = pipe(
+        first,
+        AI.alt(() => AI.makeByWithIndex((i) => O.some(i))),
+      );
+
+      const pulls = await Promise.all(
+        delays.map(() => out[Symbol.asyncIterator]().next()),
+      );
+
+      // the second pull has the only element of fa
+      expect(pulls.map(({ value }) => value as number)).toStrictEqual([
+        0, -1, 1, 2, 3, 4,
+      ]);
+    },
+  );
+
+  test("alt keeps the order when a pull starts while an earlier one finds the end of fa", async () => {
+    const orders: Array<Array<number>> = [];
+
+    // the late pull starts at every step around the end of the slow one
+    for (let steps = 0; steps < 20; steps++) {
+      let endSlow!: () => void;
+      const slow = new Promise<void>((resolve) => {
+        endSlow = resolve;
+      });
+      let cursor = 0;
+      const out = pipe(
+        AI.makeByTask<number>(() => {
+          const isSlow = cursor++ === 1;
+          return async () => {
+            if (isSlow) {
+              await slow;
+            }
+            return O.none;
+          };
+        }),
+        AI.alt(() => AI.makeByWithIndex((i) => O.some(i))),
+      );
+      const pull = () => out[Symbol.asyncIterator]().next();
+
+      const early = [pull(), pull()];
+      await early[0];
+      endSlow();
+      for (let step = 0; step < steps; step++) {
+        await Promise.resolve();
+      }
+      const results = await Promise.all([...early, pull()]);
+      orders.push(results.map(({ value }) => value as number));
+    }
+
+    expect(orders).toStrictEqual(orders.map(() => [0, 1, 2]));
+  });
+
+  test.each([
+    ["brings the last value", () => Promise.resolve(O.some(-1)), E.right(-1)],
+    ["fails", () => Promise.reject(new Error("slow")), E.left("Error: slow")],
+  ])(
+    "alt starts the reads of that() that wait for a slow pull, when it %s",
+    async (_, finish: () => Promise<O.Option<number>>, slowest) => {
+      let cursor = 0;
+      const out = pipe(
+        AI.makeByTask<number>(() => {
+          const isSlow = cursor++ === 0;
+          return isSlow
+            ? () => T.delay(10)(T.of(undefined))().then(finish)
+            : T.of(O.none);
+        }),
+        AI.alt(() => AI.makeByWithIndex((i) => O.some(i))),
+        AIE.tryCatch(String),
+      );
+
+      const pulls = await Promise.all(
+        [1, 2, 3].map(() => out[Symbol.asyncIterator]().next()),
+      );
+
+      expect(pulls.map(({ value }) => value as unknown)).toStrictEqual([
+        slowest,
+        E.right(0),
+        E.right(1),
+      ]);
+    },
+  );
+
   test("altW widens the element type", async () => {
     const out: AsyncIterable<number | string> = pipe(
       AI.fromIterable([1]),

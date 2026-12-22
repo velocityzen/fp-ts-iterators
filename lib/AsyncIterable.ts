@@ -1145,48 +1145,75 @@ export const altW =
     const pullFirst = consume(fa);
     let pullSecond: T.Task<O.Option<B>> | undefined;
     let isFirstDone = false;
-    // settles once every pull started so far has either brought a value from
-    // `fa` or started its read of `that()`, so the reads of `that()` start in
-    // the order their pulls did
-    let previous: Promise<void> = Promise.resolve();
+    let started = 0;
+    // The pulls that have neither brought a value from `fa` nor become due to
+    // read `that()`, oldest first, by number. The reads of `that()` start in
+    // the order their pulls did, so a pull that finds the end leaves here the
+    // function that starts its read, and waits for the ones before it. Only
+    // pulls in flight are here: a promise chained from pull to pull settles
+    // slower than parallel pulls finish, and piles up.
+    const undecided = new Map<number, (() => void) | undefined>();
+    // reads of `that()` that are due and start in a later promise job
+    let starting = 0;
 
     function readSecond(): Promise<O.Option<B>> {
+      starting--;
       pullSecond ??= consume(that());
       return pullSecond();
     }
 
-    return fromPull((): Promise<O.Option<A | B>> => {
-      const before = previous;
-      let decided!: () => void;
-      previous = new Promise((resolve) => {
-        decided = resolve;
-      });
+    // Starts the reads of `that()` that wait for no earlier pull.
+    function startDue() {
+      for (const [i, start] of undecided) {
+        if (start === undefined) {
+          return;
+        }
+        undecided.delete(i);
+        starting++;
+        start();
+      }
+    }
 
-      const fromSecond = () =>
-        before.then(() => {
-          try {
-            return readSecond();
-          } finally {
-            decided();
-          }
-        });
+    function fromSecond(i: number): Promise<O.Option<B>> {
+      // set up before `startDue`, which can start this read and later ones
+      const second = new Promise<void>((resolve) => {
+        undecided.set(i, resolve);
+      }).then(readSecond);
+      startDue();
+      return second;
+    }
 
+    function decided(i: number) {
+      undecided.delete(i);
       if (isFirstDone) {
-        // `fa` has ended: no more reads of it
-        return fromSecond();
+        startDue();
+      }
+    }
+
+    return fromPull((): Promise<O.Option<A | B>> => {
+      if (pullSecond !== undefined && undecided.size === 0 && starting === 0) {
+        // `fa` has ended, and every earlier pull has started its read
+        return pullSecond();
       }
 
+      const i = started++;
+      if (isFirstDone) {
+        // no more reads of `fa`
+        return fromSecond(i);
+      }
+
+      undecided.set(i, undefined);
       return pullFirst().then(
         (maybeA): Promise<O.Option<A | B>> | O.Option<A | B> => {
-          if (O.isSome(maybeA)) {
-            void before.then(decided);
-            return maybeA;
+          if (O.isNone(maybeA)) {
+            isFirstDone = true;
+            return fromSecond(i);
           }
-          isFirstDone = true;
-          return fromSecond();
+          decided(i);
+          return maybeA;
         },
         (error: unknown) => {
-          void before.then(decided);
+          decided(i);
           throw error;
         },
       );

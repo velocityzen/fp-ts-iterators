@@ -117,6 +117,7 @@
     "test:watch": "vitest",
     "test:coverage": "vitest run --coverage",
     "bench": "npm run build && node --expose-gc scripts/bench.mjs",
+    "bench:memory": "npm run build && node --expose-gc --no-opt --no-maglev scripts/bench-memory.mjs",
     "bench:scaling": "npm run build && node scripts/bench-scaling.mjs"
   },
   "repository": {
