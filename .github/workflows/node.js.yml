@@ -24,6 +24,9 @@ jobs:
   # velocityzen/actions' node-ci runs npm ci and the scripts on Node 22.x,
   # 24.x and 26.x. See the supported Node.js release schedule at
   # https://nodejs.org/en/about/releases/
+  #
+  # bench:memory is last. It fails if a combinator keeps memory for the
+  # elements it is done with.
   build:
     name: Build
     needs: zizmor
@@ -37,3 +40,4 @@ jobs:
         check:package
         docs
         test
+        bench:memory
