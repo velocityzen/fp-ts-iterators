@@ -94,7 +94,7 @@ function). Results go out to <code>for await</code> through <code>AI.toAsyncGene
   console<span class="tok-punctuation">.</span><span class="tok-function">log</span><span class="tok-punctuation">(</span>line<span class="tok-punctuation">)</span><span class="tok-punctuation">;</span>
 <span class="tok-punctuation">}</span></code></pre>
 <ul>
-<li><p>**<code>partition</code> splits one read in two.** Both halves of <code>partition</code>,
+<li><p><strong><code>partition</code> splits one read in two.</strong> Both halves of <code>partition</code>,
 <code>partitionMap</code> and <code>separate</code> pull from one shared read of the source, so a
 single-use source can be split. An element read for the other half waits in
 a buffer until that half takes it: read both halves, or the unread one&#39;s
@@ -114,9 +114,9 @@ source goes straight to the reader; wrap the source with
 <h1 id="folds">Folds</h1>
 <p>A pipeline runs when a fold pulls it. Each fold comes in two versions:</p>
 <ul>
-<li>**<code>*Seq</code>** (<code>toArraySeq()</code>, <code>foldMapSeq(M)</code>, <code>reduceSeq(b, f)</code>) pulls one
+<li><strong><code>*Seq</code></strong> (<code>toArraySeq()</code>, <code>foldMapSeq(M)</code>, <code>reduceSeq(b, f)</code>) pulls one
 element at a time.</li>
-<li>**<code>*Par</code>** (<code>toArrayPar(limit)</code>, <code>foldMapPar(M, limit)</code>,
+<li><strong><code>*Par</code></strong> (<code>toArrayPar(limit)</code>, <code>foldMapPar(M, limit)</code>,
 <code>reducePar(b, f, limit)</code>) takes its <code>*Seq</code> twin&#39;s arguments, then <code>limit</code>,
 and keeps up to <code>limit</code> pulls in flight. <code>limit</code> is a positive integer;
 anything else throws a <code>RangeError</code> when the fold is made. Up to 256 pulls
