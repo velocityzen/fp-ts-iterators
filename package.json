@@ -1,6 +1,6 @@
 {
   "name": "fp-ts-iterators",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "Functional Iterable and AsyncIterable",
   "type": "commonjs",
   "main": "build/cjs/index.js",
