@@ -17,6 +17,7 @@ import {
   drawExpansion,
   drawFunction,
   drawPredicate,
+  factors,
   InOrder,
   values,
   withDeadline,
@@ -346,8 +347,8 @@ function drawInner(
   return (n) => g(n).map(toEither(q));
 }
 
-const drawItems = (tc: hegel.TestCase, label = "xs") => {
-  const xs = tc.draw(values, label);
+const drawItems = (tc: hegel.TestCase, label = "xs", from = values) => {
+  const xs = tc.draw(from, label);
   const lefts = tc.draw(
     gs.arrays(gs.booleans(), { minSize: xs.length, maxSize: xs.length }),
     `${label} lefts`,
@@ -561,9 +562,9 @@ describe("IterableEither laws (MM-1193)", () => {
 
   test("Alt associativity and distributivity", () => {
     hegel.test((tc) => {
-      const xs = drawItems(tc, "xs");
-      const ys = drawItems(tc, "ys");
-      const zs = drawItems(tc, "zs");
+      const xs = drawItems(tc, "xs", factors);
+      const ys = drawItems(tc, "ys", factors);
+      const zs = drawItems(tc, "zs", factors);
       const f = drawFunction(tc, "f");
 
       expect(
@@ -649,8 +650,8 @@ function drawInnerOption(
   return (n) => g(n).map(toOption(q));
 }
 
-const drawOptions = (tc: hegel.TestCase, label = "xs") => {
-  const xs = tc.draw(values, label);
+const drawOptions = (tc: hegel.TestCase, label = "xs", from = values) => {
+  const xs = tc.draw(from, label);
   const nones = tc.draw(
     gs.arrays(gs.booleans(), { minSize: xs.length, maxSize: xs.length }),
     `${label} nones`,
@@ -961,9 +962,9 @@ describe("IterableOption laws (MM-1194)", () => {
 
   test("Alt associativity and distributivity, with zero as the identity of alt", () => {
     hegel.test((tc) => {
-      const xs = drawOptions(tc, "xs");
-      const ys = drawOptions(tc, "ys");
-      const zs = drawOptions(tc, "zs");
+      const xs = drawOptions(tc, "xs", factors);
+      const ys = drawOptions(tc, "ys", factors);
+      const zs = drawOptions(tc, "zs", factors);
       const f = drawFunction(tc, "f");
 
       expect(

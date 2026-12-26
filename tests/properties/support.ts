@@ -47,6 +47,18 @@ export const values = gs.oneOf(
 );
 
 /**
+ * Contents for sources whose lengths multiply, as `alt`'s do when it replaces
+ * every element with a whole source. Three of these give at most 27,000
+ * elements. Three of `values` gave up to 27 million, which took the nightly
+ * run out of memory; the deadline can't stop a fold that answers in
+ * microtasks.
+ */
+export const factors = gs.oneOf(
+  gs.arrays(elements, { maxSize: 8 }),
+  gs.arrays(elements, { minSize: 9, maxSize: 30 }),
+);
+
+/**
  * Parallel limits: small ones, where pulls queue; large ones, where every
  * element and the end are pulled at once; and the ramp folds use above 256
  * pulls (MM-1170), up to the largest limit there is.

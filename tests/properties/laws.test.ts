@@ -14,6 +14,7 @@ import {
   drawPredicate,
   drawSources,
   elements,
+  factors,
   limits,
   sorted,
   values,
@@ -588,7 +589,7 @@ describe("Alt and Alternative laws", () => {
       const src = drawSources(tc);
       const draw = (label: string) =>
         tc
-          .draw(values, label)
+          .draw(factors, label)
           .map(toEither(drawPredicate(tc, `${label} lefts`)));
       const xs = draw("xs");
       const ys = draw("ys");
@@ -640,7 +641,7 @@ describe("Alt and Alternative laws", () => {
       const src = drawSources(tc);
       const draw = (label: string) =>
         tc
-          .draw(values, label)
+          .draw(factors, label)
           .map(toOption(drawPredicate(tc, `${label} nones`)));
       const xs = draw("xs");
       const ys = draw("ys");
