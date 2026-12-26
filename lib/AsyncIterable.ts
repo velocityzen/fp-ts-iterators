@@ -73,6 +73,7 @@ import {
   pullFilterMap,
   settle,
 } from "./internalPull.js";
+import { Queue, WithRoom, type Readable } from "./internalQueue.js";
 import { splitAsync } from "./internalSplit.js";
 import {
   asUnit as asUnit_,
@@ -531,31 +532,35 @@ export const flatMap =
   (fa: AsyncIterable<A>): AsyncIterable<B> =>
     options?.keepOrder === true ? flatMapInOrder(f, fa) : flatMapAsRead(f, fa);
 
+// An inner iterable of `flatMapAsRead`.
+interface OpenInner<B> extends Readable {
+  readonly pull: T.Task<O.Option<B>>;
+}
+
 // flatMap, handing out values as their reads finish
 function flatMapAsRead<A, B>(
   f: (a: A) => AsyncIterable<B>,
   fa: AsyncIterable<A>,
 ): AsyncIterable<B> {
   const nextOuter = getAsyncIteratorNextTask(fa);
-  // inner iterables not yet seen to end, oldest first. Pulls past an inner's
-  // end come back empty, so `allowed` starts at one read in flight and grows
-  // by one for every value it brings: its reads double while it has values,
-  // and when it ends at most about its length are wasted, not one for every
-  // waiting pull (MM-1167).
-  const inners: {
-    pull: T.Task<O.Option<B>>;
-    reading: number;
-    allowed: number;
-  }[] = [];
+  // inner iterables with room for one more read, oldest first. Pulls past an
+  // inner's end come back empty, so `allowed` starts at one read in flight and
+  // grows by one for every value it brings: its reads double while it has
+  // values, and when it ends at most about its length are wasted, not one for
+  // every waiting pull (MM-1167).
+  const withRoom = new WithRoom<OpenInner<B>>();
+  // inner iterables opened, and those of them not yet seen to end
+  let opened = 0;
+  let open = 0;
   // values read before any pull asked for them
-  const buffer: B[] = [];
+  const buffer = new Queue<B>();
   // errors no pull has been told about yet
-  const errors: unknown[] = [];
+  const errors = new Queue<unknown>();
   // pulls waiting for a value, oldest first
-  const waiting: {
+  const waiting = new Queue<{
     resolve: (b: O.Option<B>) => void;
     reject: (error: unknown) => void;
-  }[] = [];
+  }>();
   let isOuterDone = false;
   // reads in flight, on the source and on inner iterables
   let reading = 0;
@@ -569,10 +574,14 @@ function flatMapAsRead<A, B>(
           isOuterDone = true;
         } else {
           try {
-            inners.push({
-              pull: getAsyncIteratorNextTask(f(maybeA.value)),
+            const pull = getAsyncIteratorNextTask(f(maybeA.value));
+            open++;
+            withRoom.add({
+              pull,
+              order: opened++,
               reading: 0,
               allowed: 1,
+              isListed: false,
             });
           } catch (error) {
             errors.push(error);
@@ -588,7 +597,7 @@ function flatMapAsRead<A, B>(
     );
   }
 
-  function readInner(inner: (typeof inners)[number]) {
+  function readInner(inner: OpenInner<B>) {
     reading++;
     inner.reading++;
     inner.pull().then(
@@ -596,20 +605,22 @@ function flatMapAsRead<A, B>(
         reading--;
         inner.reading--;
         if (O.isSome(maybeB)) {
-          inner.allowed++;
-          buffer.push(maybeB.value);
-        } else {
-          // reads still in flight on it may bring values, or end too
-          const i = inners.indexOf(inner);
-          if (i !== -1) {
-            inners.splice(i, 1);
+          // a read may bring a value after a later one found the end
+          if (inner.allowed > 0) {
+            inner.allowed++;
           }
+          buffer.push(maybeB.value);
+        } else if (inner.allowed > 0) {
+          inner.allowed = 0;
+          open--;
         }
+        withRoom.add(inner);
         settle();
       },
       (error: unknown) => {
         reading--;
         inner.reading--;
+        withRoom.add(inner);
         errors.push(error);
         settle();
       },
@@ -623,21 +634,17 @@ function flatMapAsRead<A, B>(
   // waiting pull never depends on a later pull to settle.
   function settle() {
     while (waiting.length > 0 && errors.length > 0) {
-      waiting.shift()?.reject(errors.shift());
+      waiting.shift().reject(errors.shift());
     }
 
     while (waiting.length > 0 && buffer.length > 0) {
-      waiting.shift()?.resolve(O.some(buffer.shift() as B));
+      waiting.shift().resolve(O.some(buffer.shift()));
     }
 
-    let i = 0;
     while (reading < waiting.length) {
-      while (i < inners.length && inners[i].reading >= inners[i].allowed) {
-        i++;
-      }
-
-      if (i < inners.length) {
-        readInner(inners[i]);
+      const inner = withRoom.oldest();
+      if (inner !== undefined) {
+        readInner(inner);
       } else if (!isOuterDone) {
         readOuter();
       } else {
@@ -645,10 +652,10 @@ function flatMapAsRead<A, B>(
       }
     }
 
-    if (reading === 0 && isOuterDone && inners.length === 0) {
-      waiting.splice(0).forEach((pull) => {
-        pull.resolve(O.none);
-      });
+    if (reading === 0 && isOuterDone && open === 0) {
+      while (waiting.length > 0) {
+        waiting.shift().resolve(O.none);
+      }
     }
   }
 
@@ -666,17 +673,13 @@ function flatMapAsRead<A, B>(
 type InnerRead<B> =
   O.Option<B> | { readonly _tag: "Failed"; readonly error: unknown };
 
-interface Inner<B> {
+interface Inner<B> extends Readable {
   readonly _tag: "Inner";
   readonly pull: T.Task<O.Option<B>>;
   // reads started, so the next read's position, and the next position to
   // hand out
   started: number;
   delivered: number;
-  reading: number;
-  // reads it may have in flight: one at first, and one more for every value
-  // it brings
-  allowed: number;
   // the first position that came back empty
   end: number;
   // what reads brought, from the next position to hand out on
@@ -699,12 +702,16 @@ function flatMapInOrder<A, B>(
   const nextOuter = getAsyncIteratorNextTask(fa);
   // one for every source element read or being read, oldest first, until
   // its values are all handed out. Boxed, so a read can fill in its slot.
-  const slots: { slot: FlatMapSlot<B> }[] = [];
+  const slots = new Queue<{ slot: FlatMapSlot<B> }>();
+  // how many there were so far
+  let opened = 0;
+  // inner iterables with room for one more read, oldest first
+  const withRoom = new WithRoom<Inner<B>>();
   // pulls waiting for a value, oldest first
-  const waiting: {
+  const waiting = new Queue<{
     resolve: (b: O.Option<B>) => void;
     reject: (error: unknown) => void;
-  }[] = [];
+  }>();
   let isOuterDone = false;
   // reads in flight, on the source and on inner iterables
   let reading = 0;
@@ -713,6 +720,7 @@ function flatMapInOrder<A, B>(
 
   function readOuter() {
     const box: { slot: FlatMapSlot<B> } = { slot: { _tag: "Pending" } };
+    const order = opened++;
     slots.push(box);
     reading++;
     nextOuter().then(
@@ -723,16 +731,20 @@ function flatMapInOrder<A, B>(
           box.slot = { _tag: "End" };
         } else {
           try {
-            box.slot = {
+            const inner: Inner<B> = {
               _tag: "Inner",
               pull: getAsyncIteratorNextTask(f(maybeA.value)),
-              started: 0,
-              delivered: 0,
+              order,
               reading: 0,
               allowed: 1,
+              isListed: false,
+              started: 0,
+              delivered: 0,
               end: Infinity,
               reads: [],
             };
+            box.slot = inner;
+            withRoom.add(inner);
           } catch (error) {
             held++;
             box.slot = { _tag: "Failed", error };
@@ -757,16 +769,20 @@ function flatMapInOrder<A, B>(
       (maybeB) => {
         reading--;
         inner.reading--;
-        if (O.isSome(maybeB)) {
+        if (O.isNone(maybeB)) {
+          inner.allowed = 0;
+        } else if (inner.allowed > 0) {
           inner.allowed++;
         }
         record(inner, at, maybeB);
+        withRoom.add(inner);
         settle();
       },
       (error: unknown) => {
         reading--;
         inner.reading--;
         record(inner, at, { _tag: "Failed", error });
+        withRoom.add(inner);
         settle();
       },
     );
@@ -794,14 +810,6 @@ function flatMapInOrder<A, B>(
     inner.reads[i] = read;
   }
 
-  function hasRoom(slot: FlatMapSlot<B>): slot is Inner<B> {
-    return (
-      slot._tag === "Inner" &&
-      slot.end === Infinity &&
-      slot.reading < slot.allowed
-    );
-  }
-
   // Hands out what was read, in source order. Then keeps the oldest slot
   // read, one read for every waiting pull as far as its ramp allows, and
   // reads ahead while reads in flight and values held are fewer than the
@@ -810,12 +818,12 @@ function flatMapInOrder<A, B>(
   // never depends on a later pull to settle.
   function settle() {
     while (waiting.length > 0 && slots.length > 0) {
-      const head = slots[0].slot;
+      const head = slots.peek().slot;
 
       if (head._tag === "Failed") {
         slots.shift();
         held--;
-        waiting.shift()?.reject(head.error);
+        waiting.shift().reject(head.error);
       } else if (head._tag === "Inner") {
         const read = head.reads[0];
         if (read === undefined) {
@@ -829,9 +837,9 @@ function flatMapInOrder<A, B>(
         } else {
           held--;
           if (read._tag === "Some") {
-            waiting.shift()?.resolve(read);
+            waiting.shift().resolve(read);
           } else {
-            waiting.shift()?.reject(read.error);
+            waiting.shift().reject(read.error);
           }
         }
       } else {
@@ -843,25 +851,24 @@ function flatMapInOrder<A, B>(
       return;
     }
 
-    const head = slots.length > 0 ? slots[0].slot : undefined;
+    const head = slots.length > 0 ? slots.peek().slot : undefined;
 
     if (head?._tag === "End") {
-      waiting.splice(0).forEach((pull) => {
-        pull.resolve(O.none);
-      });
+      while (waiting.length > 0) {
+        waiting.shift().resolve(O.none);
+      }
       return;
     }
 
     if (head === undefined) {
+      // no inner iterable is left, so this lets go of the ended ones: with
+      // one pull at a time the loop below never does
+      withRoom.oldest();
       if (!isOuterDone) {
         readOuter();
       }
     } else if (head._tag === "Inner") {
-      while (
-        reading < waiting.length &&
-        head.end === Infinity &&
-        head.reading < head.allowed
-      ) {
+      while (reading < waiting.length && head.reading < head.allowed) {
         readInner(head);
       }
 
@@ -871,15 +878,10 @@ function flatMapInOrder<A, B>(
       }
     }
 
-    let scan = 0;
     while (reading + held < waiting.length) {
-      while (scan < slots.length && !hasRoom(slots[scan].slot)) {
-        scan++;
-      }
-
-      const slot = scan < slots.length ? slots[scan].slot : undefined;
-      if (slot !== undefined && hasRoom(slot)) {
-        readInner(slot);
+      const inner = withRoom.oldest();
+      if (inner !== undefined) {
+        readInner(inner);
       } else if (!isOuterDone) {
         readOuter();
       } else {
@@ -915,12 +917,12 @@ export const flatMapIterable =
     // inner iterators not yet finished, oldest first
     const inners: Iterator<B>[] = [];
     // errors no pull has been told about yet
-    const errors: unknown[] = [];
+    const errors = new Queue<unknown>();
     // pulls waiting for a value, oldest first
-    const waiting: {
+    const waiting = new Queue<{
       resolve: (b: O.Option<B>) => void;
       reject: (error: unknown) => void;
-    }[] = [];
+    }>();
     let isOuterDone = false;
     let reading = 0;
 
@@ -955,7 +957,7 @@ export const flatMapIterable =
     // on a later pull to settle.
     function settle() {
       while (waiting.length > 0 && errors.length > 0) {
-        waiting.shift()?.reject(errors.shift());
+        waiting.shift().reject(errors.shift());
       }
 
       while (waiting.length > 0 && inners.length > 0) {
@@ -964,14 +966,14 @@ export const flatMapIterable =
           result = inners[0].next();
         } catch (error) {
           inners.shift();
-          waiting.shift()?.reject(error);
+          waiting.shift().reject(error);
           continue;
         }
 
         if (result.done) {
           inners.shift();
         } else {
-          waiting.shift()?.resolve(O.some(result.value));
+          waiting.shift().resolve(O.some(result.value));
         }
       }
 
@@ -980,9 +982,9 @@ export const flatMapIterable =
       }
 
       if (isOuterDone && reading === 0) {
-        waiting.splice(0).forEach((pull) => {
-          pull.resolve(O.none);
-        });
+        while (waiting.length > 0) {
+          waiting.shift().resolve(O.none);
+        }
       }
     }
 

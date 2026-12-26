@@ -1,44 +1,6 @@
 import * as O from "fp-ts/lib/Option.js";
 import { consume, fromPull } from "./internalProtocol.js";
-
-/**
- * A first-in, first-out queue whose `shift` takes constant time.
- *
- * @internal
- */
-export class Queue<A> {
-  private items: Array<A | undefined> = [];
-  private head = 0;
-
-  get length(): number {
-    return this.items.length - this.head;
-  }
-
-  push(a: A): void {
-    this.items.push(a);
-  }
-
-  /** The oldest item. Call only when `length > 0`. */
-  peek(): A {
-    return this.items[this.head] as A;
-  }
-
-  /** Takes the oldest item. Call only when `length > 0`. */
-  shift(): A {
-    const a = this.items[this.head] as A;
-    // let the item go
-    this.items[this.head] = undefined;
-    this.head++;
-    if (this.head === this.items.length) {
-      this.items = [];
-      this.head = 0;
-    } else if (this.head >= 1024 && this.head * 2 >= this.items.length) {
-      this.items = this.items.slice(this.head);
-      this.head = 0;
-    }
-    return a;
-  }
-}
+import { Queue } from "./internalQueue.js";
 
 /**
  * Where an element goes: to the first half, the second, both or neither.
